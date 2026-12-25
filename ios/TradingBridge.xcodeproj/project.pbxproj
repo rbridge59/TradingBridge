@@ -1,0 +1,219 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXFileReference section */
+		7BD6E0A00000000000000001 /* TradingBridge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TradingBridge.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7BD6E0B00000000000000001 /* TradingBridgeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TradingBridgeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7BD6E0C00000000000000001 /* TradingBridgeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TradingBridgeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7BD6E0F00000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		7BD6E0A00000000000000002 /* TradingBridge */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TradingBridge; sourceTree = "<group>"; };
+		7BD6E0B00000000000000002 /* TradingBridgeTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TradingBridgeTests; sourceTree = "<group>"; };
+		7BD6E0C00000000000000002 /* TradingBridgeUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TradingBridgeUITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7BD6E0A00000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		7BD6E0B00000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		7BD6E0C00000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7BD6E0A00000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		7BD6E0B00000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		7BD6E0C00000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7BD6E0A00000000000000005 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		7BD6E0B00000000000000005 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		7BD6E0C00000000000000005 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXGroup section */
+		7BD6E0F00000000000000002 = {isa = PBXGroup; children = (7BD6E0A00000000000000002 /* TradingBridge */, 7BD6E0B00000000000000002 /* TradingBridgeTests */, 7BD6E0C00000000000000002 /* TradingBridgeUITests */, 7BD6E0F00000000000000005 /* Info.plist */, 7BD6E0F00000000000000003 /* Products */, ); sourceTree = "<group>"; };
+		7BD6E0F00000000000000003 /* Products */ = {isa = PBXGroup; children = (7BD6E0A00000000000000001 /* TradingBridge.app */, 7BD6E0B00000000000000001 /* TradingBridgeTests.xctest */, 7BD6E0C00000000000000001 /* TradingBridgeUITests.xctest */, ); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7BD6E0A00000000000000006 /* TradingBridge */ = {isa = PBXNativeTarget; buildConfigurationList = 7BD6E0A00000000000000009; buildPhases = (7BD6E0A00000000000000004 /* Sources */, 7BD6E0A00000000000000003 /* Frameworks */, 7BD6E0A00000000000000005 /* Resources */, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (7BD6E0A00000000000000002 /* TradingBridge */, ); name = TradingBridge; productName = TradingBridge; productReference = 7BD6E0A00000000000000001 /* TradingBridge.app */; productType = "com.apple.product-type.application"; };
+		7BD6E0B00000000000000006 /* TradingBridgeTests */ = {isa = PBXNativeTarget; buildConfigurationList = 7BD6E0B00000000000000009; buildPhases = (7BD6E0B00000000000000004 /* Sources */, 7BD6E0B00000000000000003 /* Frameworks */, 7BD6E0B00000000000000005 /* Resources */, ); buildRules = (); dependencies = (7BD6E0B00000000000000007 /* PBXTargetDependency */, ); fileSystemSynchronizedGroups = (7BD6E0B00000000000000002 /* TradingBridgeTests */, ); name = TradingBridgeTests; productName = TradingBridgeTests; productReference = 7BD6E0B00000000000000001 /* TradingBridgeTests.xctest */; productType = "com.apple.product-type.bundle.unit-test"; };
+		7BD6E0C00000000000000006 /* TradingBridgeUITests */ = {isa = PBXNativeTarget; buildConfigurationList = 7BD6E0C00000000000000009; buildPhases = (7BD6E0C00000000000000004 /* Sources */, 7BD6E0C00000000000000003 /* Frameworks */, 7BD6E0C00000000000000005 /* Resources */, ); buildRules = (); dependencies = (7BD6E0C00000000000000007 /* PBXTargetDependency */, ); fileSystemSynchronizedGroups = (7BD6E0C00000000000000002 /* TradingBridgeUITests */, ); name = TradingBridgeUITests; productName = TradingBridgeUITests; productReference = 7BD6E0C00000000000000001 /* TradingBridgeUITests.xctest */; productType = "com.apple.product-type.bundle.ui-testing"; };
+/* End PBXNativeTarget section */
+
+/* Begin PBXContainerItemProxy section */
+		7BD6E0B00000000000000008 = {isa = PBXContainerItemProxy; containerPortal = 7BD6E0F00000000000000001 /* Project object */; proxyType = 1; remoteGlobalIDString = 7BD6E0A00000000000000006; remoteInfo = TradingBridge; };
+		7BD6E0C00000000000000008 = {isa = PBXContainerItemProxy; containerPortal = 7BD6E0F00000000000000001 /* Project object */; proxyType = 1; remoteGlobalIDString = 7BD6E0A00000000000000006; remoteInfo = TradingBridge; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		7BD6E0B00000000000000007 = {isa = PBXTargetDependency; target = 7BD6E0A00000000000000006 /* TradingBridge */; targetProxy = 7BD6E0B00000000000000008; };
+		7BD6E0C00000000000000007 = {isa = PBXTargetDependency; target = 7BD6E0A00000000000000006 /* TradingBridge */; targetProxy = 7BD6E0C00000000000000008; };
+/* End PBXTargetDependency section */
+
+/* Begin PBXProject section */
+		7BD6E0F00000000000000001 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2600; }; buildConfigurationList = 7BD6E0F00000000000000004; developmentRegion = "en-GB"; hasScannedForEncodings = 0; knownRegions = ("en-GB", Base, ); mainGroup = 7BD6E0F00000000000000002; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = 7BD6E0F00000000000000003 /* Products */; projectDirPath = ""; projectRoot = ""; targets = (7BD6E0A00000000000000006 /* TradingBridge */, 7BD6E0B00000000000000006 /* TradingBridgeTests */, 7BD6E0C00000000000000006 /* TradingBridgeUITests */, ); };
+/* End PBXProject section */
+
+/* Begin XCBuildConfiguration section */
+		7BD6E0F00000000000000006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		7BD6E0F00000000000000007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		7BD6E0A00000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rbridge59.TradingBridge;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7BD6E0A00000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rbridge59.TradingBridge;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		7BD6E0B00000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rbridge59.TradingBridgeTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TradingBridge.app/TradingBridge";
+			};
+			name = Debug;
+		};
+		7BD6E0B00000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rbridge59.TradingBridgeTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/TradingBridge.app/TradingBridge";
+			};
+			name = Release;
+		};
+		7BD6E0C00000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rbridge59.TradingBridgeUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = TradingBridge;
+			};
+			name = Debug;
+		};
+		7BD6E0C00000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rbridge59.TradingBridgeUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = TradingBridge;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7BD6E0F00000000000000004 = {isa = XCConfigurationList; buildConfigurations = (7BD6E0F00000000000000006 /* Debug */, 7BD6E0F00000000000000007 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		7BD6E0A00000000000000009 = {isa = XCConfigurationList; buildConfigurations = (7BD6E0A00000000000000010 /* Debug */, 7BD6E0A00000000000000011 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		7BD6E0B00000000000000009 = {isa = XCConfigurationList; buildConfigurations = (7BD6E0B00000000000000010 /* Debug */, 7BD6E0B00000000000000011 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		7BD6E0C00000000000000009 = {isa = XCConfigurationList; buildConfigurations = (7BD6E0C00000000000000010 /* Debug */, 7BD6E0C00000000000000011 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = 7BD6E0F00000000000000001 /* Project object */;
+}

@@ -17,6 +17,8 @@ from .db import Database, get_setting, load_bars, load_splits, save_history, set
 from .panel import Panel, build_panel
 from .practice import OrderError, Splits, split_factor
 from .providers import Provider, ProviderError, make_provider
+from .research import Researcher, make_researcher
+from .reviews import Reviews, study_view
 from .strategy import (
     COOL_OFF,
     EXIT_RANK,
@@ -43,6 +45,7 @@ CHECK_EVERY = 60  # seconds between checks for new prices
 EXIT_TEXT = {
     "stop": "The price closed at or below its stop level.",
     "rank": f"It dropped out of the top {round((1 - EXIT_RANK) * 100)}% in the rankings.",
+    "view": "Claude studied it again and now expects it to lag.",
 }
 
 
@@ -70,6 +73,7 @@ class Service:
         settings: Settings,
         provider: Provider | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        researcher: Researcher | None = None,
     ):
         self.settings = settings
         self.market = settings.market
@@ -83,18 +87,21 @@ class Service:
         self.last_error: str | None = None
         self._last_attempt: datetime | None = None
         self._refresh_lock = threading.Lock()
-        self._write_lock = threading.RLock()
+        self.write_lock = threading.RLock()
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self.reviews = Reviews(self, researcher or make_researcher(settings))
 
     # ---- Keeping prices up to date -------------------------------------------------------
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="refresh", daemon=True).start()
+        self.reviews.start()
 
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
+        self.reviews.stop()
 
     def _run(self) -> None:
         try:
@@ -115,12 +122,15 @@ class Service:
     def request_refresh(self) -> None:
         self._wake.set()
 
-    def refresh_due(self) -> bool:
-        now = self.clock()
+    def prices_are_old(self) -> bool:
         with self.db.connect() as conn:
             done = get_setting(conn, "refreshed_for")
-        if done and done >= self.market.last_complete_day(now).isoformat():
+        return not done or done < self.market.last_complete_day(self.clock()).isoformat()
+
+    def refresh_due(self) -> bool:
+        if not self.prices_are_old():
             return False
+        now = self.clock()
         return self._last_attempt is None or now - self._last_attempt >= RETRY_AFTER
 
     def refresh(self) -> None:
@@ -186,7 +196,7 @@ class Service:
         forecasts = make_forecasts(panel)
         backtest = run_backtest(panel, forecasts, self.market.costs)
         snapshot = Snapshot(panel, splits, forecasts, backtest)
-        with self._write_lock:
+        with self.write_lock:
             with self.db.connect() as conn:
                 practice.ensure_account(conn, panel.dates[-1])
                 practice.fill_orders(conn, panel, splits, self.market.costs)
@@ -220,6 +230,8 @@ class Service:
             if values["status"] == "open":
                 entry_t = panel.row_from(values["entry_date"])
                 reason = exit_reason(panel, forecasts, j, entry_t, row["stop_pct"], last)
+                if reason == "rank" and row["source"] == "claude":
+                    reason = None  # Claude's ideas end on its own view, not the ranking
                 if reason:
                     values.update(
                         status="closing", exit_reason=reason, exit_signal_date=panel.dates[last]
@@ -235,13 +247,9 @@ class Service:
         if get_setting(conn, "suggested_for") == today:
             return
         recent = panel.dates[max(0, last - COOL_OFF)]
-        busy = conn.execute(
-            "SELECT symbol, status FROM suggestions WHERE status IN ('waiting', 'open', 'closing')"
-            " OR (status = 'closed' AND exit_date > ?)",
-            (recent,),
-        ).fetchall()
-        excluded = {panel.index[r["symbol"]] for r in busy if r["symbol"] in panel.index}
-        slots = MAX_IDEAS - sum(1 for r in busy if r["status"] in ("waiting", "open"))
+        busy = self.busy_symbols(conn, "prices", recent)
+        excluded = {panel.index[symbol] for symbol in busy if symbol in panel.index}
+        slots = MAX_IDEAS - sum(1 for status in busy.values() if status in ("waiting", "open"))
         for j in pick_entries(panel, forecasts, last, excluded, slots):
             conn.execute(
                 "INSERT INTO suggestions"
@@ -257,6 +265,16 @@ class Service:
                 ),
             )
         set_setting(conn, "suggested_for", today)
+
+    def busy_symbols(self, conn: sqlite3.Connection, source: str, since: str) -> dict[str, str]:
+        """Status of each share this method is already following, or sold after `since`."""
+        rows = conn.execute(
+            "SELECT symbol, status FROM suggestions WHERE source = ? AND"
+            " (status IN ('waiting', 'open', 'closing') OR (status = 'closed' AND exit_date > ?))"
+            " ORDER BY id",
+            (source, since),
+        )
+        return {r["symbol"]: r["status"] for r in rows}
 
     def _reasons(self, snap: Snapshot, j: int) -> list[str]:
         """The main facts behind a share's ranking, in plain words."""
@@ -290,8 +308,12 @@ class Service:
             raise NotReady
         return self.snapshot
 
+    @staticmethod
+    def former_share(symbol: str) -> Share:
+        return Share(symbol, symbol, "No longer in the index")
+
     def share_info(self, symbol: str) -> dict:
-        share = self.shares.get(symbol) or Share(symbol, symbol, "No longer in the index")
+        share = self.shares.get(symbol) or self.former_share(symbol)
         return {"symbol": symbol, "name": share.name, "sector": share.sector}
 
     def status(self) -> dict:
@@ -329,19 +351,28 @@ class Service:
                 "SELECT * FROM suggestions WHERE status = 'open' ORDER BY entry_date DESC"
             ).fetchall()
             pending = conn.execute("SELECT * FROM orders WHERE status = 'pending'").fetchall()
+            studies = {
+                r["id"]: study_view(r)
+                for r in conn.execute(
+                    "SELECT * FROM studies WHERE id IN (SELECT study_id FROM suggestions"
+                    " WHERE status = 'waiting')"
+                )
+            }
+            claude = self.reviews.summary(conn)
+            holdings = self._holdings(snap, conn, account, pending)
         ordered = {(o["side"], o["symbol"]) for o in pending}
         spoken_for = sum(o["amount"] for o in pending if o["side"] == "buy")
         free = max(0.0, account.cash - spoken_for)
         slot = min(account.equity[-1] / MAX_IDEAS, free)
 
-        buys = []
+        buys: dict[str, list[dict]] = {"prices": [], "claude": []}
         for row in waiting:
             j = panel.index.get(row["symbol"])
             if j is None:
                 continue
             factor = split_factor(snap.splits, row["symbol"], row["signal_date"])
             limit = row["max_price"] / factor
-            buys.append(
+            buys[row["source"]].append(
                 {
                     **self.share_info(row["symbol"]),
                     "price": number(panel.close[last, j]),
@@ -353,14 +384,20 @@ class Service:
                     "reasons": self._reasons(snap, j),
                     "held": row["symbol"] in account.positions,
                     "ordered": ("buy", row["symbol"]) in ordered,
+                    "study": studies.get(row["study_id"]),
                 }
             )
-        holdings = self._holdings(snap, account, pending)
+        buys["claude"].sort(key=lambda b: -b["study"]["conviction"])
+        followed: dict[str, list[dict]] = {"prices": [], "claude": []}
+        for row in running:
+            if row["symbol"] in panel.index:
+                followed[row["source"]].append(self._running(snap, row))
         return {
             "prices_date": panel.dates[-1],
             "horizon_days": HORIZON,
-            "buy": buys,
-            "running": [self._running(snap, r) for r in running if r["symbol"] in panel.index],
+            "buy": buys["prices"],
+            "running": followed["prices"],
+            "claude": {**claude, "buy": buys["claude"], "running": followed["claude"]},
             "sell": [h for h in holdings if h["advice"] == "sell"],
             "hold": [h for h in holdings if h["advice"] == "hold"],
             "past_picks": snap.forecasts.top_picks,
@@ -377,14 +414,23 @@ class Service:
             "stop_price": number(stop_price(panel, j, entry_t, row["stop_pct"], last)),
         }
 
-    def _holdings(self, snap: Snapshot, account: practice.Account, pending) -> list[dict]:
+    def _holdings(
+        self, snap: Snapshot, conn: sqlite3.Connection, account: practice.Account, pending
+    ) -> list[dict]:
         panel, last = snap.panel, len(snap.panel.dates) - 1
+        # A share bought when an idea said to is sold when that same idea ends.
+        ideas: dict[tuple[str, str], dict[str, sqlite3.Row]] = {}
+        for row in conn.execute("SELECT * FROM suggestions WHERE entry_date IS NOT NULL"):
+            ideas.setdefault((row["symbol"], row["entry_date"]), {})[row["source"]] = row
         out = []
         for symbol, position in account.positions.items():
             j = panel.index[symbol]
             entry_t = panel.row_from(position.entry_date)
             stop_pct = stop_distance(panel, j, max(0, entry_t - 1))
             reason = exit_reason(panel, snap.forecasts, j, entry_t, stop_pct, last)
+            idea = ideas.get((symbol, position.entry_date), {})
+            if "claude" in idea and "prices" not in idea:
+                reason = idea["claude"]["exit_reason"] or (reason if reason == "stop" else None)
             priced = np.flatnonzero(~np.isnan(panel.close[:, j]))[-1]
             price = float(panel.close[priced, j])
             value = position.shares * price
@@ -438,6 +484,8 @@ class Service:
         j = panel.index.get(symbol)
         if j is None:
             return None
+        with self.db.connect() as conn:
+            study = self.reviews.latest(conn, symbol)
         begin = max(0, last - 504)
         chart = [
             [panel.dates[t], number(panel.close[t, j])]
@@ -450,6 +498,7 @@ class Service:
             "forecast": number(snap.forecasts.forecast[last, j]),
             "rank": number(snap.forecasts.rank[last, j]),
             "reasons": self._reasons(snap, j),
+            "study": study,
             "chart": chart,
         }
 
@@ -465,6 +514,7 @@ class Service:
                 "SELECT * FROM orders WHERE status = 'rejected' ORDER BY id DESC LIMIT 5"
             ).fetchall()
             trades = conn.execute("SELECT * FROM trades ORDER BY date DESC, id DESC").fetchall()
+            holdings = self._holdings(snap, conn, account, pending)
         begin = panel.date_index.get(account.dates[0], 0)
         bench = panel.bench[begin : begin + len(account.dates)]
         return {
@@ -474,7 +524,7 @@ class Service:
             "value": round(account.equity[-1] / 100, 2),
             "dividends": round(account.dividends / 100, 2),
             "realised": round(account.realised / 100, 2),
-            "holdings": self._holdings(snap, account, pending),
+            "holdings": holdings,
             "orders": [self._order(o) for o in pending],
             "rejected": [self._order(o) for o in rejected],
             "trades": [
@@ -514,23 +564,15 @@ class Service:
         snap = self._ready()
         with self.db.connect() as conn:
             rows = conn.execute("SELECT * FROM suggestions ORDER BY id DESC").fetchall()
-        picks = [self._pick(snap, row) for row in rows]
-        judged = [p for p in picks if p["return"] is not None]
-        closed = [p for p in judged if p["status"] == "closed"]
         test = snap.backtest
         step = max(1, len(test.dates) // 500)  # enough points for a smooth line
         keep = sorted({*range(0, len(test.dates), step), max(0, len(test.dates) - 1)})
         keep = keep if test.dates else []
         wins = [t["return"] > t["benchmark_return"] for t in test.trades]
         return {
-            "live": {
-                "picks": picks,
-                "judged": len(judged),
-                "closed": len(closed),
-                "beat_benchmark": sum(p["return"] > p["benchmark_return"] for p in judged),
-                "average_return": _mean([p["return"] for p in judged]),
-                "average_benchmark": _mean([p["benchmark_return"] for p in judged]),
-            },
+            "live": self._record(snap, [r for r in rows if r["source"] == "prices"]),
+            "claude": self._record(snap, [r for r in rows if r["source"] == "claude"]),
+            "claude_enabled": self.reviews.researcher is not None,
             "backtest": {
                 "dates": [test.dates[i] for i in keep],
                 "strategy": [round(test.strategy[i], 4) for i in keep],
@@ -550,6 +592,18 @@ class Service:
                 "hit_rate": number(snap.forecasts.top_beat_average),
                 "horizon_days": HORIZON,
             },
+        }
+
+    def _record(self, snap: Snapshot, rows: list[sqlite3.Row]) -> dict:
+        picks = [self._pick(snap, row) for row in rows]
+        judged = [p for p in picks if p["return"] is not None]
+        return {
+            "picks": picks,
+            "judged": len(judged),
+            "closed": sum(p["status"] == "closed" for p in judged),
+            "beat_benchmark": sum(p["return"] > p["benchmark_return"] for p in judged),
+            "average_return": _mean([p["return"] for p in judged]),
+            "average_benchmark": _mean([p["benchmark_return"] for p in judged]),
         }
 
     def _pick(self, snap: Snapshot, row: sqlite3.Row) -> dict:
@@ -594,7 +648,7 @@ class Service:
     ) -> int:
         snap = self._ready()
         now = self.clock()
-        with self._write_lock, self.db.connect() as conn:
+        with self.write_lock, self.db.connect() as conn:
             return practice.place_order(
                 conn,
                 snap.panel,
@@ -611,7 +665,7 @@ class Service:
     def cancel_order(self, order_id: int) -> bool:
         # An order that could already have traded must not be cancelled with hindsight.
         today = self.market.next_open_day(self.clock()).isoformat()
-        with self._write_lock, self.db.connect() as conn:
+        with self.write_lock, self.db.connect() as conn:
             order = conn.execute(
                 "SELECT * FROM orders WHERE id = ? AND status = 'pending'", (order_id,)
             ).fetchone()
@@ -624,7 +678,7 @@ class Service:
 
     def reset_account(self, starting_cash: float) -> None:
         snap = self._ready()
-        with self._write_lock, self.db.connect() as conn:
+        with self.write_lock, self.db.connect() as conn:
             practice.reset(conn, snap.panel.dates[-1], round(starting_cash * 100))
 
 

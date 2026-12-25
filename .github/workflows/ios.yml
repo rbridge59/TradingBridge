@@ -1,0 +1,38 @@
+name: iOS
+on:
+  push:
+    paths: ["ios/**", "tradingbridge/**", "tests/demo_server.py", ".github/workflows/ios.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Start a server with demo prices
+        run: |
+          uv sync --frozen --no-dev
+          TB_PROVIDER=demo TB_PASSWORD=ci nohup .venv/bin/python tests/demo_server.py > server.log 2>&1 &
+      - name: Build and test in the simulator
+        env:
+          TEST_RUNNER_TB_TEST_SERVER: http://127.0.0.1:8080
+          TEST_RUNNER_TB_TEST_PASSWORD: ci
+        run: |
+          set -o pipefail
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$device"
+          xcodebuild test -project ios/TradingBridge.xcodeproj -scheme TradingBridge \
+            -destination "id=$device" -resultBundlePath result.xcresult CODE_SIGNING_ALLOWED=NO -quiet
+          xcrun xcresulttool get test-results summary --path result.xcresult
+      - name: Collect screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path result.xcresult --output-path screenshots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-results
+          path: |
+            screenshots
+            server.log
