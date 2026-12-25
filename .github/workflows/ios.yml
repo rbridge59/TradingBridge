@@ -14,7 +14,7 @@ jobs:
       - name: Start a server with demo prices
         run: |
           uv sync --frozen --no-dev
-          TB_PROVIDER=demo TB_PASSWORD=ci nohup uv run --no-dev uvicorn --factory tradingbridge.app:build --port 8080 > server.log 2>&1 &
+          TB_PROVIDER=demo TB_PASSWORD=ci nohup .venv/bin/uvicorn --factory tradingbridge.app:build --port 8080 > server.log 2>&1 &
       - name: Build and test in the simulator
         env:
           TEST_RUNNER_TB_TEST_SERVER: http://127.0.0.1:8080
