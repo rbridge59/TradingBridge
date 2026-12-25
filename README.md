@@ -61,12 +61,22 @@ It doesn't run with `TB_PROVIDER=demo`, whose prices are made up. The review rul
 
 The rules are in [`strategy.py`](tradingbridge/strategy.py), with the settings at the top.
 
+## Your habits and limits
+
+**Portfolio → Check your trading habits and limits** looks at how you trade rather than which shares you pick. It uses only your practice trades, on your own server.
+
+- **Habits.** It checks whether you buy again soon after a loss, buy bigger after a loss, buy and sell when the app says, and how the size of your gains compares with your losses. A check says "Not enough yet" until there are enough trades to mean something.
+- **Limits.** Choose how far the account may fall from its highest value and how much of it may go into one share. Both start at 15%. The app warns you at 70% of the way to the first, past either one, and before an order that would break one. It never blocks an order.
+
+The rules are in [`habits.py`](tradingbridge/habits.py).
+
 ## What the results do and don't tell you
 
 - The test on past prices uses the same buying and selling code as the live suggestions. Each forecast uses only prices from before the day it was made, and a test in the suite checks that.
 - Costs are included: 0.5% stamp duty on purchases, 0.1% for the spread on each trade, and a £5 dealing fee. Set `TB_COMMISSION` to your broker's fee. A few overseas companies are exempt from stamp duty, but the app charges it on all of them.
 - The past test uses today's FTSE 100 members, so companies that fell out of the index are missing. That makes every share-picking result look better than it would have been. Compare "Following every suggestion" with "A little of every share", which has the same flaw.
-- Live suggestions are saved on the day they are made and never edited or removed. They are the best evidence, and it takes many months to gather enough.
+- Live suggestions are saved on the day they are made and never edited or removed. They are the best evidence, and it takes many months to gather enough. The Track record page says it is too early to judge until 30 have finished, which is a minimum and not proof.
+- The page also splits the past test into months when the tracker rose, fell or stayed flat, because a method can look good only because the market went up.
 
 ### Results so far
 
@@ -79,6 +89,14 @@ Tested on real prices from March 2020 to December 2026, after costs:
 | A little of every share | 15.1% | -21% |
 
 So the method does not beat the market yet: 49% of its top picks beat the average share, about the same as a coin toss. Without costs it would have grown 14.0% a year, still behind owning every share.
+
+It fell less than the market in bad months but missed much of the rise in good ones. The average month, grouped by what the tracker did (within 1% either way counts as flat):
+
+| Market | Months | Every suggestion | Tracker | Every share |
+|---|---|---|---|---|
+| Rising | 42 | +1.9% | +3.1% | +3.8% |
+| Flat | 16 | -0.4% | +0.2% | +0.5% |
+| Falling | 22 | -1.3% | -3.1% | -3.0% |
 
 Two simpler methods were tried on the same prices. Ranking by 12-month return alone gave 13.3% a year, nearly all of it in the second half of the period. Ranking by return, closeness to the high and calmness gave 3.1%. Neither beat owning every share. Keep a tally of every method tried here: the more that are tried on the same prices, the more likely one looks good by luck.
 
