@@ -44,22 +44,26 @@ struct OrderView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Amount", value: $size, format: .number)
-                        .keyboardType(.decimalPad)
-                        .accessibilityIdentifier("size")
-                } header: {
-                    Text(buying ? "Practice money to spend (\(symbol))" : "Shares to sell")
-                } footer: {
-                    Text(explanation)
+                Group {
+                    Section {
+                        TextField("Amount", value: $size, format: .number)
+                            .keyboardType(.decimalPad)
+                            .accessibilityIdentifier("size")
+                    } header: {
+                        Text(buying ? "Practice money to spend (\(symbol))" : "Shares to sell")
+                    } footer: {
+                        Text(explanation)
+                    }
+                    Section {
+                        Button(working ? "Placing order…" : "Place practice order", action: place)
+                            .disabled(working || (size ?? 0) <= 0)
+                    } footer: {
+                        if let error { Text(error).foregroundStyle(Color.loss) }
+                    }
                 }
-                Section {
-                    Button(working ? "Placing order…" : "Place practice order", action: place)
-                        .disabled(working || (size ?? 0) <= 0)
-                } footer: {
-                    if let error { Text(error).foregroundStyle(Color.loss) }
-                }
+                .brandRows()
             }
+            .brandPage()
             .navigationTitle("\(buying ? "Buy" : "Sell") \(ticket.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

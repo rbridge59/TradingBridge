@@ -10,6 +10,12 @@ final class TradingBridgeTests: XCTestCase {
         }
     }
 
+    func testBrandFontsAreInTheApp() {
+        for name in ["SpaceGrotesk-Bold", "SpaceGrotesk-SemiBold", "JetBrainsMono-Bold"] {
+            XCTAssertNotNil(UIFont(name: name, size: 17), name)
+        }
+    }
+
     func testFormatting() {
         XCTAssertEqual(Format.money(-1234.5, symbol: "£"), "−£" + 1234.5.formatted(.number.precision(.fractionLength(2))))
         XCTAssertEqual(Format.change(0.0001).first, Format.percent(0).first)

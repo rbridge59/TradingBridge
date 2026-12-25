@@ -499,7 +499,9 @@ function showLogin() {
   notice.replaceChildren();
   const error = h("p", { class: "error", role: "alert", hidden: true });
   const input = h("input", { id: "password", type: "password", autocomplete: "current-password", required: true });
-  const form = h("form", { class: "login panel" }, h("h1", {}, "TradingBridge"), h("br"),
+  const form = h("form", { class: "login panel" },
+    h("div", { class: "brand", "aria-hidden": "true" }, [...header.querySelector(".brand").cloneNode(true).children]),
+    h("h1", {}, "TradingBridge"), h("br"),
     h("label", { for: "password" }, "Password"), input, error,
     h("div", { class: "row" }, h("button", { type: "submit" }, "Sign in")));
   form.addEventListener("submit", async (event) => {

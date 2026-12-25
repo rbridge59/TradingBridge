@@ -40,6 +40,9 @@ struct TodayView: View {
                 }
             }
             .navigationDestination(for: String.self) { ShareView(symbol: $0) }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { BrandLockup().fixedSize() }
+            }
         }
         .sheet(item: $ticket) { OrderView(ticket: $0) }
     }
@@ -77,7 +80,7 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 10) {
             NavigationLink(value: idea.symbol) {
                 VStack(alignment: .leading) {
-                    Text(idea.name).font(.headline)
+                    Text(idea.name).font(.brandHeadline)
                     Text("Last close \(Format.money(idea.price, symbol: symbol))")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
