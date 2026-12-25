@@ -66,6 +66,7 @@ struct ShareView: View {
                     format: { Format.money($0, symbol: currency) }
                 )
             }
+            if let study = share.study { StudySection(study: study) }
             Section("Behind the ranking") {
                 ForEach(share.reasons, id: \.self) { Text($0) }
             }
@@ -75,5 +76,42 @@ struct ShareView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $ticket) { OrderView(ticket: $0) }
+    }
+}
+
+private struct StudySection: View {
+    let study: Study
+
+    var body: some View {
+        Section {
+            Text("\(Text(title).bold()) \(study.summary)")
+            LabeledContent("Conviction", value: "\(study.conviction) out of 5")
+            points("For", study.reasons)
+            points("What could go wrong", study.risks)
+            ForEach(Array(study.sources.enumerated()), id: \.offset) { _, source in
+                if let link = source.link {
+                    Link(destination: link) { Label(source.title, systemImage: "safari") }
+                }
+            }
+        } header: {
+            Text("Claude's view")
+        } footer: {
+            Text("Results used: \(study.resultsUsed). Studied \(Format.date(study.studiedOn)).")
+        }
+    }
+
+    private var title: String {
+        switch study.view {
+        case "buy": "Buy."
+        case "avoid": "Avoid."
+        default: "Hold."
+        }
+    }
+
+    private func points(_ title: String, _ items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.subheadline.bold())
+            ForEach(items, id: \.self) { Text("• \($0)") }
+        }
     }
 }

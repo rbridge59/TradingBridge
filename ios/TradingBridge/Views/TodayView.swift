@@ -14,6 +14,9 @@ struct TodayView: View {
                         ForEach(today.sell) { HoldingRow(holding: $0, ticket: $ticket) }
                     }
                 }
+                if let claude = today.claude, claude.enabled || !claude.buy.isEmpty || !claude.running.isEmpty {
+                    claudeSections(claude)
+                }
                 Section {
                     if today.buy.isEmpty {
                         Text("Nothing new to buy today. New ideas appear when an earlier one is sold "
@@ -21,7 +24,7 @@ struct TodayView: View {
                     }
                     ForEach(today.buy) { idea in ideaRow(idea) }
                 } header: {
-                    Text("Buy")
+                    Text("Buy: ideas from price trends")
                 } footer: {
                     Text(evidence(today))
                 }
@@ -31,23 +34,43 @@ struct TodayView: View {
                     }
                 }
                 if !today.running.isEmpty {
-                    Section("Earlier ideas still running") {
-                        ForEach(today.running) { pick in
-                            NavigationLink(value: pick.symbol) {
-                                LabeledContent {
-                                    ChangeText(value: pick.return)
-                                } label: {
-                                    Text(pick.name)
-                                    Text("Sell at or below \(Format.money(pick.stopPrice, symbol: symbol))")
-                                }
-                            }
-                        }
+                    Section("Earlier price-trend ideas still running") {
+                        ForEach(today.running) { runningRow($0) }
                     }
                 }
             }
             .navigationDestination(for: String.self) { ShareView(symbol: $0) }
         }
         .sheet(item: $ticket) { OrderView(ticket: $0) }
+    }
+
+    @ViewBuilder
+    private func claudeSections(_ claude: ClaudeIdeas) -> some View {
+        Section {
+            if claude.buy.isEmpty { Text("Nothing new from Claude today.") }
+            ForEach(claude.buy) { idea in ideaRow(idea) }
+        } header: {
+            Text("Buy: Claude's ideas")
+        } footer: {
+            Text(claude.progress + " Claude can be wrong or misread a report, and this can't be tested on "
+                + "past years, so check the sources and the track record.")
+        }
+        if !claude.running.isEmpty {
+            Section("Claude's earlier ideas still running") {
+                ForEach(claude.running) { runningRow($0) }
+            }
+        }
+    }
+
+    private func runningRow(_ pick: Pick) -> some View {
+        NavigationLink(value: pick.symbol) {
+            LabeledContent {
+                ChangeText(value: pick.return)
+            } label: {
+                Text(pick.name)
+                Text("Sell at or below \(Format.money(pick.stopPrice, symbol: symbol))")
+            }
+        }
     }
 
     private func ideaRow(_ idea: Idea) -> some View {
@@ -59,10 +82,15 @@ struct TodayView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
+            if let study = idea.study { Text(study.summary) }
             Text("Buy at the next open, up to \(Format.money(idea.maxPrice, symbol: symbol)).")
             Text("Sell if it closes at or below \(Format.money(idea.stopPrice, symbol: symbol)), "
                 + "or the app says so.")
-            Text("Forecast: \(Format.change(idea.forecast)) against the average share over 3 months.")
+            if let study = idea.study {
+                Text("Claude's conviction: \(study.conviction) out of 5. Tap the name for reasons and sources.")
+            } else {
+                Text("Forecast: \(Format.change(idea.forecast)) against the average share over 3 months.")
+            }
             if idea.ordered || idea.held {
                 Text(idea.ordered ? "Order waiting" : "You hold this").foregroundStyle(.secondary)
             } else {
@@ -85,6 +113,22 @@ struct TodayView: View {
                 + "\(Format.percent(costs.buyTax + 2 * costs.slippage)) plus two "
                 + "\(Format.money(costs.commission, symbol: symbol)) fees, so a smaller forecast "
                 + "is unlikely to pay for itself."
+        }
+        return text
+    }
+}
+
+extension ClaudeIdeas {
+    /// How the latest review went, in a sentence or two.
+    var progress: String {
+        if let error { return error }
+        if reviewing { return "Claude is studying companies now: \(studied) of \(shortlisted) done." }
+        guard let reviewDate else { return "Claude's first review starts once prices are up to date." }
+        if !finished { return "Claude has studied \(studied) of \(shortlisted) companies and will carry on soon." }
+        var text = "On \(Format.date(reviewDate)) Claude read the results and news of \(studied) companies "
+            + "and rated \(saidBuy) of them a buy. The next review is due on \(Format.date(nextReview))."
+        if let costThisMonth {
+            text += " It has cost about \(Format.money(costThisMonth, symbol: "$")) this month."
         }
         return text
     }

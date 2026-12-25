@@ -8,14 +8,17 @@ struct RecordView: View {
     var body: some View {
         NavigationStack {
             Page(title: "Do they work?", path: "performance") { (record: Performance) in
-                live(record.live)
+                if let claude = record.claude, !claude.picks.isEmpty {
+                    live(claude, title: "Live: Claude's ideas")
+                }
+                live(record.live, title: "Live: price-trend ideas")
                 test(record.backtest, record.forecast)
             }
             .navigationDestination(for: String.self) { ShareView(symbol: $0) }
         }
     }
 
-    private func live(_ live: Performance.Live) -> some View {
+    private func live(_ live: Performance.Live, title: String) -> some View {
         Section {
             if live.judged > 0 {
                 LabeledContent("Beat the \(benchmark)", value: "\(live.beatBenchmark) of \(live.judged)")
@@ -34,7 +37,7 @@ struct RecordView: View {
                 }
             }
         } header: {
-            Text("Live suggestions")
+            Text(title)
         } footer: {
             Text("Every suggestion is recorded on the day it's made and can't be changed afterwards. "
                 + "This is the evidence that matters most.")
@@ -59,7 +62,7 @@ struct RecordView: View {
             stats(benchmark, test.stats.benchmark)
             stats("A little of every share", test.stats.averageShare)
         } header: {
-            Text("Test on past prices")
+            Text("Price-trend ideas tested on past prices")
         } footer: {
             Text("The test uses today's list of companies, so shares that did badly and dropped out of the index "
                 + "are missing. That flatters the suggestions and “a little of every share” alike, "

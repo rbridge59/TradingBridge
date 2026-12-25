@@ -113,6 +113,7 @@ Needs [uv](https://docs.astral.sh/uv/).
 
 ```sh
 TB_PROVIDER=demo TB_PASSWORD=dev uv run uvicorn --factory tradingbridge.app:build --reload --port 8080
+TB_PASSWORD=dev uv run python tests/demo_server.py   # made-up prices and a stand-in for Claude
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```

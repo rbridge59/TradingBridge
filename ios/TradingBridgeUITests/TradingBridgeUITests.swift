@@ -47,10 +47,20 @@ final class TradingBridgeUITests: XCTestCase {
         app.cells.buttons.firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Ranking"].waitForExistence(timeout: 10))
         capture("5-share")
+        XCTAssertTrue(app.staticTexts["Conviction"].exists || scroll(app, to: "Conviction"))
+        capture("5-claude")
         app.tabBars.buttons["Track record"].tap()
         XCTAssertTrue(app.navigationBars["Do they work?"].waitForExistence(timeout: 10))
         app.swipeUp(velocity: .fast)
         capture("6-record")
+    }
+
+    private func scroll(_ app: XCUIApplication, to text: String) -> Bool {
+        for _ in 0..<5 {
+            app.swipeUp()
+            if app.staticTexts[text].exists { return true }
+        }
+        return false
     }
 
     private func capture(_ name: String) {

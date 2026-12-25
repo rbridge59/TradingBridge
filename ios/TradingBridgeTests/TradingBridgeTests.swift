@@ -24,6 +24,17 @@ final class TradingBridgeTests: XCTestCase {
         XCTAssertFalse(Format.date("2026-06-01").contains("31"))
     }
 
+    func testOnlyWebPagesAreOpenedAsSources() {
+        XCTAssertNotNil(Study.Source(title: "", url: "https://example.com/a").link)
+        XCTAssertNil(Study.Source(title: "", url: "tel:123").link)
+    }
+
+    /// Servers from before Claude's suggestions don't send them.
+    func testTodayFromAnOlderServer() throws {
+        let json = #"{"prices_date":"2026-12-24","buy":[],"sell":[],"hold":[],"running":[],"past_hit_rate":0.49}"#
+        XCTAssertNil(try API.decoder.decode(Today.self, from: Data(json.utf8)).claude)
+    }
+
     /// Runs against a real server when one is given, so the app and the server can't drift apart.
     func testEveryPageAgainstTheServer() async throws {
         let environment = ProcessInfo.processInfo.environment
@@ -43,12 +54,18 @@ final class TradingBridgeTests: XCTestCase {
         XCTAssertTrue(status.ready)
         let today: Today = try await api.get("today")
         XCTAssertFalse(today.buy.isEmpty)
+        let idea = try XCTUnwrap(today.claude?.buy.first)
+        let studied = try await api.share(idea.symbol)
+        let study = try XCTUnwrap(studied.study)
+        XCTAssertEqual(study.view, "buy")
+        XCTAssertNotNil(study.sources.first?.link)
         let shares: [ShareRow] = try await api.get("shares")
         XCTAssertGreaterThan(shares.count, 50)
         let share = try await api.share(shares[0].symbol)
         XCTAssertGreaterThan(share.chart.count, 100)
         let record: Performance = try await api.get("performance")
         XCTAssertNotNil(record.backtest.stats.strategy)
+        XCTAssertEqual(record.claude?.picks.isEmpty, false)
 
         try await api.place(NewOrder(side: "buy", symbol: shares[0].symbol, amount: 500, maxPrice: 1e6))
         var portfolio: Portfolio = try await api.get("portfolio")

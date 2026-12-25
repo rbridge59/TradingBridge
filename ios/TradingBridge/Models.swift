@@ -29,6 +29,46 @@ struct Today: Decodable {
     let hold: [Holding]
     let running: [Pick]
     let pastHitRate: Double?
+    /// Missing on servers from before Claude's suggestions were added.
+    let claude: ClaudeIdeas?
+}
+
+struct ClaudeIdeas: Decodable {
+    let enabled: Bool
+    let reviewing: Bool
+    let error: String?
+    let reviewDate: String?
+    let finished: Bool
+    let shortlisted: Int
+    let studied: Int
+    let saidBuy: Int
+    let nextReview: String?
+    let costThisMonth: Double?
+    let buy: [Idea]
+    let running: [Pick]
+}
+
+/// What Claude made of one company.
+struct Study: Decodable {
+    struct Source: Decodable {
+        let title: String
+        let url: String
+
+        /// Only web pages are ever opened.
+        var link: URL? {
+            guard let url = URL(string: url), ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
+            return url
+        }
+    }
+
+    let studiedOn: String
+    let view: String
+    let conviction: Int
+    let summary: String
+    let resultsUsed: String
+    let reasons: [String]
+    let risks: [String]
+    let sources: [Source]
 }
 
 struct Idea: Decodable, Identifiable {
@@ -41,6 +81,7 @@ struct Idea: Decodable, Identifiable {
     let forecast: Double
     let suggestedAmount: Double
     let reasons: [String]
+    let study: Study?
     let held: Bool
     let ordered: Bool
     var id: String { symbol }
@@ -103,6 +144,7 @@ struct ShareDetail: Decodable {
     let forecast: Double?
     let rank: Double?
     let reasons: [String]
+    let study: Study?
     let chart: [Point]
 }
 
@@ -180,6 +222,7 @@ struct Performance: Decodable {
     }
 
     let live: Live
+    let claude: Live?
     let backtest: Backtest
     let forecast: Forecast
 }
