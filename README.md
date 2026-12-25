@@ -61,6 +61,36 @@ It doesn't run with `TB_PROVIDER=demo`, whose prices are made up. The review rul
 
 The rules are in [`strategy.py`](tradingbridge/strategy.py), with the settings at the top.
 
+## Jumps and breakouts
+
+**Shares → See the latest jumps and breakouts** lists unusual moves on the latest day. The idea comes from [Humbled Trader's TradingView and Claude scanner](https://www.humbledtrader.com/blog/tradingview-claude-ai-scanner/), changed to suit daily prices: that one watches US shares minute by minute, and this one runs once after the London close.
+
+- **Breakouts** opened at least 1% up, closed above the day before's highest price, and were already above their 200-day average.
+- **Jumps** opened at least 3% away from the last close, up or down. Usually there is news behind it. Sometimes it is a fault in the free prices.
+
+These are things to read about, not suggestions, and they don't affect the ranking. The page tests what happened after every past breakout. On real prices from late 2017 to December 2026, buying at the next opening price, after tax and the spread but before dealing fees:
+
+| Sold after | Breakouts | Average return | Average share, same days | Beat the average share |
+|---|---|---|---|---|
+| 1 week | 5,106 | -0.51% | +0.13% | 40% |
+| 1 month | 5,067 | -0.05% | +0.58% | 45% |
+| 3 months | 4,949 | +1.88% | +1.87% | 47% |
+
+So breakouts weren't worth buying. Buying only on days the tracker rose didn't help: -0.46%, -0.10% and +1.46%. The rules are in [`scan.py`](tradingbridge/scan.py).
+
+Each share's page also links to its live charts and news on TradingView, which doesn't need an account.
+
+## Alerts on your phone
+
+The server can send you a Telegram message when there is a new idea, advice to sell, a limit warning, or a jump in a share you hold. Each piece of news is sent once, and quiet days send nothing.
+
+1. In Telegram, write to [@BotFather](https://t.me/BotFather), send `/newbot` and follow its questions. It gives you a token. Anyone with the token controls the bot, so treat it like a password.
+2. Put it in `.env` as `TB_TELEGRAM_TOKEN` and run `docker compose up -d`.
+3. Send your new bot any message, then run `docker compose exec tradingbridge python -m tradingbridge.alerts`. Copy the `TB_TELEGRAM_CHAT` number it prints into `.env` and run `docker compose up -d` again.
+4. Open **Jumps and breakouts** on the website and press **Send a test message**.
+
+The messages pass through Telegram, which can read them. They name shares, including ones you hold, and a limit warning says how far your practice account has fallen or how much of it is in one share. Amounts of money you hold are never sent. Alerts are off with `TB_PROVIDER=demo`.
+
 ## Your habits and limits
 
 **Portfolio → Check your trading habits and limits** looks at how you trade rather than which shares you pick. It uses only your practice trades, on your own server.
@@ -98,7 +128,7 @@ It fell less than the market in bad months but missed much of the rise in good o
 | Flat | 16 | -0.4% | +0.2% | +0.5% |
 | Falling | 22 | -1.3% | -3.1% | -3.0% |
 
-Two simpler methods were tried on the same prices. Ranking by 12-month return alone gave 13.3% a year, nearly all of it in the second half of the period. Ranking by return, closeness to the high and calmness gave 3.1%. Neither beat owning every share. Keep a tally of every method tried here: the more that are tried on the same prices, the more likely one looks good by luck.
+Two simpler methods were tried on the same prices. Ranking by 12-month return alone gave 13.3% a year, nearly all of it in the second half of the period. Ranking by return, closeness to the high and calmness gave 3.1%. Neither beat owning every share. Buying [breakouts](#jumps-and-breakouts), with and without a rising market, was tried later and didn't beat the average share either. Keep a tally of every method tried here: the more that are tried on the same prices, the more likely one looks good by luck.
 
 ## Prices
 
@@ -118,6 +148,8 @@ The market is one file, [`markets/uk.json`](tradingbridge/markets/uk.json): the 
 | `TB_COMMISSION` | `5` | Dealing fee per trade |
 | `ANTHROPIC_API_KEY` | none | Turns on suggestions from Claude |
 | `TB_CLAUDE_MODEL` | `claude-opus-5-6` | Claude model that studies the shares |
+| `TB_TELEGRAM_TOKEN` | none | Your Telegram bot's token, for alerts |
+| `TB_TELEGRAM_CHAT` | none | The Telegram chat to send alerts to |
 | `TB_PORT` | `8080` | Port for Docker Compose |
 | `TB_DATA_DIR` | `data` | Where the database goes, when run without Docker |
 

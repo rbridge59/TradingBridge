@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 
 from . import habits, practice
+from .alerts import Alerts, Sender, make_sender
 from .config import Settings, Share
 from .db import Database, get_setting, load_bars, load_splits, save_history, set_setting
 from .panel import Panel, build_panel
@@ -19,6 +20,7 @@ from .practice import OrderError, Splits, split_factor
 from .providers import Provider, ProviderError, make_provider
 from .research import Researcher, make_researcher
 from .reviews import Reviews, study_view
+from .scan import BREAKOUT_GAP, GAP, Signals, find_signals, past_breakouts
 from .strategy import (
     COOL_OFF,
     EXIT_RANK,
@@ -63,6 +65,8 @@ class Snapshot:
     splits: Splits
     forecasts: Forecasts
     backtest: Backtest
+    signals: Signals
+    breakout_test: list[dict]
 
 
 def number(value: float | None, digits: int = 4) -> float | None:
@@ -76,6 +80,7 @@ class Service:
         provider: Provider | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         researcher: Researcher | None = None,
+        sender: Sender | None = None,
     ):
         self.settings = settings
         self.market = settings.market
@@ -93,6 +98,7 @@ class Service:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self.reviews = Reviews(self, researcher or make_researcher(settings))
+        self.alerts = Alerts(self, sender or make_sender(settings))
 
     # ---- Keeping prices up to date -------------------------------------------------------
 
@@ -119,6 +125,10 @@ class Service:
                 except Exception:
                     log.exception("Refresh failed")
                     self.last_error = "Something went wrong while updating. See the server log."
+            try:
+                self.alerts.send_news()
+            except Exception:
+                log.exception("Alerts failed")
             self._wake.wait(CHECK_EVERY)
 
     def request_refresh(self) -> None:
@@ -197,7 +207,9 @@ class Service:
             return
         forecasts = make_forecasts(panel)
         backtest = run_backtest(panel, forecasts, self.market.costs)
-        snapshot = Snapshot(panel, splits, forecasts, backtest)
+        signals = find_signals(panel, forecasts)
+        breakout_test = past_breakouts(panel, signals, self.market.costs)
+        snapshot = Snapshot(panel, splits, forecasts, backtest, signals, breakout_test)
         with self.write_lock:
             with self.db.connect() as conn:
                 practice.ensure_account(conn, panel.dates[-1])
@@ -378,6 +390,7 @@ class Service:
             buys[row["source"]].append(
                 {
                     **self.share_info(row["symbol"]),
+                    "suggested_on": row["signal_date"],
                     "price": number(panel.close[last, j]),
                     "max_price": number(limit),
                     "stop_price": number(row["signal_close"] / factor * (1 - row["stop_pct"])),
@@ -504,6 +517,42 @@ class Service:
             "reasons": self._reasons(snap, j),
             "study": study,
             "chart": chart,
+            "chart_link": self.market.chart_link(symbol) if panel.member[j] else None,
+        }
+
+    def scan(self) -> dict:
+        """Shares that jumped at the opening or broke out on the latest day."""
+        snap = self._ready()
+        panel, signals, last = snap.panel, snap.signals, len(snap.panel.dates) - 1
+        with self.db.connect() as conn:
+            held = practice.replay(conn, panel, snap.splits).positions
+
+        def rows(chosen: np.ndarray) -> list[dict]:
+            order = sorted(np.flatnonzero(chosen), key=lambda j: -abs(signals.gap[last, j]))
+            return [
+                {
+                    **self.share_info(panel.symbols[j]),
+                    "price": number(panel.close[last, j]),
+                    "gap": number(signals.gap[last, j]),
+                    "move": number(signals.move[last, j]),
+                    "rank": number(snap.forecasts.rank[last, j]),
+                    "held": panel.symbols[j] in held,
+                }
+                for j in order
+            ]
+
+        return {
+            "prices_date": panel.dates[last],
+            "gap_size": GAP,
+            "breakout_gap": BREAKOUT_GAP,
+            "market_up": bool(signals.market_up[last]),
+            "breakouts": rows(signals.breakout[last]),
+            "gaps": rows(np.abs(signals.gap[last]) >= GAP),
+            "past": [
+                {k: number(v) if isinstance(v, float) else v for k, v in row.items()}
+                for row in snap.breakout_test
+            ],
+            "alerts": self.alerts.summary(),
         }
 
     def portfolio(self) -> dict:

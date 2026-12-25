@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .alerts import AlertError
 from .config import load_settings
 from .practice import OrderError
 from .service import NotReady, Service
@@ -141,6 +142,14 @@ def create_app(service: Service) -> FastAPI:
             raise HTTPException(404, "There are no prices for that share.")
         return found
 
+    @private.get("/scan")
+    def scan() -> dict:
+        return service.scan()
+
+    @private.post("/alerts/test", status_code=204)
+    def test_alert() -> None:
+        service.alerts.test()
+
     @private.get("/portfolio")
     def portfolio() -> dict:
         return service.portfolio()
@@ -179,6 +188,10 @@ def create_app(service: Service) -> FastAPI:
 
     @app.exception_handler(OrderError)
     def bad_order(_: Request, exc: OrderError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, 409)
+
+    @app.exception_handler(AlertError)
+    def bad_alert(_: Request, exc: AlertError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, 409)
 
     @app.middleware("http")

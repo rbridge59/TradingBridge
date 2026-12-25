@@ -13,6 +13,7 @@
   "timezone": "Europe/London",
   "open_time": "08:00",
   "data_ready_time": "17:30",
+  "chart_url": "https://www.tradingview.com/symbols/LSE-{ticker}/",
   "benchmark": {
     "symbol": "ISF.L",
     "name": "FTSE 100 tracker fund"
