@@ -51,7 +51,7 @@ struct ShareView: View {
         Page(title: "Share", path: "shares/\(symbol)") { (share: ShareDetail) in
             Section {
                 VStack(alignment: .leading) {
-                    Text(share.name).font(.title2.bold())
+                    Text(share.name).font(.brandTitle)
                     Text("\(share.symbol) · \(share.sector)").foregroundStyle(.secondary)
                 }
                 LabeledContent("Last close", value: Format.money(share.price, symbol: currency))

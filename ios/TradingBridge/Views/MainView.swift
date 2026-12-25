@@ -34,15 +34,19 @@ struct Page<Value: Decodable, Content: View>: View {
 
     var body: some View {
         List {
-            StatusNotices()
-            if let error {
-                Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                    Button("Try again") { Task { await load() } }
+            Group {
+                StatusNotices()
+                if let error {
+                    Section {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                        Button("Try again") { Task { await load() } }
+                    }
                 }
+                if let value { content(value) }
             }
-            if let value { content(value) }
+            .brandRows()
         }
+        .brandPage()
         .overlay {
             if value == nil && error == nil {
                 if session.status?.ready == false {

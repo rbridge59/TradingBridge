@@ -10,32 +10,39 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("192.168.1.20:8080", text: $server)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityLabel("Server address")
-                        .accessibilityIdentifier("server")
-                } header: {
-                    Text("Server address")
-                } footer: {
-                    Text("The address you open TradingBridge at in a browser. "
-                        + "Away from home, use an https:// address or a VPN.")
+                Group {
+                    Section {} header: {
+                        BrandLockup()
+                    }
+                    Section {
+                        TextField("192.168.1.20:8080", text: $server)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityLabel("Server address")
+                            .accessibilityIdentifier("server")
+                    } header: {
+                        Text("Server address")
+                    } footer: {
+                        Text("The address you open TradingBridge at in a browser. "
+                            + "Away from home, use an https:// address or a VPN.")
+                    }
+                    Section("Password") {
+                        SecureField("Password", text: $password)
+                            .textContentType(.password)
+                            .accessibilityIdentifier("password")
+                            .onSubmit(signIn)
+                    }
+                    Section {
+                        Button(working ? "Signing in…" : "Sign in", action: signIn)
+                            .disabled(working || server.isEmpty || password.isEmpty)
+                    } footer: {
+                        if let error { Text(error).foregroundStyle(Color.loss) }
+                    }
                 }
-                Section("Password") {
-                    SecureField("Password", text: $password)
-                        .textContentType(.password)
-                        .accessibilityIdentifier("password")
-                        .onSubmit(signIn)
-                }
-                Section {
-                    Button(working ? "Signing in…" : "Sign in", action: signIn)
-                        .disabled(working || server.isEmpty || password.isEmpty)
-                } footer: {
-                    if let error { Text(error).foregroundStyle(Color.loss) }
-                }
+                .brandRows()
             }
+            .brandPage()
             .navigationTitle("TradingBridge")
         }
         .onAppear { server = session.savedServer }

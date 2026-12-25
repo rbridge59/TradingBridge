@@ -4,6 +4,10 @@ import SwiftUI
 struct TradingBridgeApp: App {
     @State private var session = Session()
 
+    init() {
+        Brand.styleNavigationTitles()
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {

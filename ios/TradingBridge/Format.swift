@@ -58,11 +58,11 @@ struct ChangeText: View {
 }
 
 extension Color {
-    static let gain = Color(light: 0x006C10, dark: 0x4CC95E)
+    static let gain = Color(light: 0x15803D, dark: 0x4ADE80)
     static let loss = Color(light: 0xB3282A, dark: 0xFF8584)
-    static let series1 = Color(light: 0x257DE0, dark: 0x338CED)
-    static let series2 = Color(light: 0xF47230, dark: 0xE76624)
-    static let series3 = Color(light: 0x00B894, dark: 0x00A888)
+    static let series1 = Color(light: 0x2563EB, dark: 0x3B82F6)
+    static let series2 = Color(light: 0xD97706, dark: 0xD97706)
+    static let series3 = Color(light: 0x0E9AA7, dark: 0x1F9AA5)
 
     init(light: UInt32, dark: UInt32) {
         self.init(uiColor: UIColor { traits in

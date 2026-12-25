@@ -1,37 +1,47 @@
+/* The russellbridge brand: shared teal mark, neutrals and type, with blue as this app's accent.
+   Gains stay green and losses red, so the accent never means either. */
+@font-face { font-family: "Inter"; src: url(fonts/inter-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url(fonts/space-grotesk-latin.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(fonts/jetbrains-mono-latin.woff2) format("woff2"); font-weight: 500 700; font-display: swap; }
 :root {
   color-scheme: light;
-  --page: #f4f6f8;
+  --page: #f7f8fa;
   --surface: #ffffff;
-  --text: #17212b;
-  --muted: #5b6875;
-  --line: #dce2e8;
-  --accent: #17324d;
+  --text: #0f172a;
+  --muted: #5b6472;
+  --line: #e3e7ec;
+  --brand: #0e7c86;
+  --accent: #1d4ed8;
   --on-accent: #ffffff;
-  --up: #006c10;
+  --up: #15803d;
   --down: #b3282a;
-  --warn-bg: #fff3d6;
-  --warn-text: #5c4200;
-  --series-1: #257de0;
-  --series-2: #f47230;
-  --series-3: #00b894;
+  --warn-bg: #fff1e8;
+  --warn-text: #9a3412;
+  --series-1: #2563eb;
+  --series-2: #d97706;
+  --series-3: #0e9aa7;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --heading: "Space Grotesk", var(--sans);
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --page: #10151a;
-    --surface: #191f26;
-    --text: #e9eef2;
-    --muted: #9ba8b4;
-    --line: #2e3842;
-    --accent: #a9cdf0;
-    --on-accent: #10202f;
-    --up: #4cc95e;
+    --page: #0b1215;
+    --surface: #121b1f;
+    --text: #e8eef0;
+    --muted: #93a1a8;
+    --line: #22303a;
+    --brand: #2bb5c0;
+    --accent: #60a5fa;
+    --on-accent: #0b1215;
+    --up: #4ade80;
     --down: #ff8584;
-    --warn-bg: #3b3012;
-    --warn-text: #f8dc98;
-    --series-1: #338ced;
-    --series-2: #e76624;
-    --series-3: #00a888;
+    --warn-bg: #3a2212;
+    --warn-text: #fdba74;
+    --series-1: #3b82f6;
+    --series-2: #d97706;
+    --series-3: #1f9aa5;
   }
 }
 * { box-sizing: border-box; }
@@ -39,12 +49,13 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--text);
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.5 var(--sans);
 }
 [hidden] { display: none !important; }
-h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 .25rem; text-wrap: balance; }
-h2 { font-size: 1.15rem; margin: 2.25rem 0 .75rem; }
-h3 { font-size: 1.05rem; margin: 0; }
+h1, h2, h3 { font-family: var(--heading); letter-spacing: -.02em; }
+h1 { font-size: 1.85rem; font-weight: 700; line-height: 1.2; margin: 0 0 .25rem; text-wrap: balance; }
+h2 { font-size: 1.3rem; margin: 2.25rem 0 .75rem; }
+h3 { font-size: 1.15rem; margin: 0; }
 h4 { font-size: .95rem; margin: .9rem 0 .25rem; }
 .gap { margin: 1.5rem 0 .75rem; }
 p { margin: 0 0 .75rem; max-width: 68ch; }
@@ -60,7 +71,12 @@ a { color: inherit; }
   background: var(--surface); border-bottom: 1px solid var(--line);
   position: sticky; top: 0; z-index: 2;
 }
-.brand { font-weight: 700; text-decoration: none; padding: .9rem 0; }
+.brand { display: inline-flex; align-items: center; gap: .6rem; padding: .75rem 0; text-decoration: none; }
+.brand svg { width: 28px; height: 28px; flex: none; color: var(--brand); }
+.brand circle { fill: var(--accent); }
+.word { font: 700 1rem/1 var(--mono); }
+.word i { font-style: normal; font-weight: 500; color: var(--muted); }
+.word b { color: var(--accent); }
 .top nav { display: flex; gap: .25rem; flex: 1; }
 .top nav a {
   padding: .9rem .75rem; text-decoration: none; color: var(--muted);
@@ -148,12 +164,15 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .row { display: flex; gap: .75rem; margin-top: 1.25rem; }
 .error { color: var(--down); margin: .75rem 0 0; }
 .login { max-width: 360px; margin: 14vh auto 0; }
+.login .brand { padding: 0 0 1.25rem; }
+/* Portfolio totals are headline numbers, which the brand sets in the heading face. */
+.figures dd { font-family: var(--heading); }
 .search { max-width: 320px; margin: 1rem 0; }
 progress { width: 160px; vertical-align: middle; accent-color: var(--series-1); }
 
 @media (max-width: 680px) {
   .top { flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; }
-  .brand { padding: .4rem 0; }
+  .brand { padding: .5rem 0; }
   .top nav {
     position: fixed; inset: auto 0 0; background: var(--surface); gap: 0;
     border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom);
@@ -164,7 +183,7 @@ progress { width: 160px; vertical-align: middle; accent-color: var(--series-1); 
   }
   .panel { padding: 1rem; }
   .wide { display: none; }
-  th, td { padding: .55rem .35rem; font-size: .875rem; }
+  th, td { padding: .55rem .2rem; font-size: .875rem; }
   td button { padding: .25rem .6rem; }
   .figures { gap: 1rem 2rem; }
 }
