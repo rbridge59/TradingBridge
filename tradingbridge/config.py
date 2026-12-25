@@ -1,0 +1,125 @@
+"""Settings from environment variables, and the market definition files."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+MARKETS_DIR = Path(__file__).parent / "markets"
+
+
+@dataclass(frozen=True)
+class Costs:
+    buy_tax: float  # fraction of the purchase, e.g. UK stamp duty reserve tax
+    slippage: float  # fraction lost to the bid/offer spread on every trade
+    commission: float  # flat dealing fee per trade, in the market's currency
+
+
+@dataclass(frozen=True)
+class Share:
+    symbol: str
+    name: str
+    sector: str
+
+
+@dataclass(frozen=True)
+class Market:
+    id: str
+    name: str
+    members_as_of: str
+    currency: str
+    currency_symbol: str
+    quote_units: dict[str, float]
+    tz: ZoneInfo
+    open_time: time
+    data_ready_time: time
+    benchmark: Share
+    costs: Costs
+    shares: tuple[Share, ...]
+
+    def last_complete_day(self, now: datetime) -> date:
+        """The latest weekday whose closing prices should be published by `now`."""
+        local = now.astimezone(self.tz)
+        day = local.date()
+        if local.time() < self.data_ready_time:
+            day -= timedelta(days=1)
+        while day.weekday() >= 5:
+            day -= timedelta(days=1)
+        return day
+
+    def next_open_day(self, now: datetime) -> date:
+        """The earliest day an order placed at `now` could trade at the opening price."""
+        local = now.astimezone(self.tz)
+        day = local.date()
+        if local.time() >= self.open_time:
+            day += timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+        return day
+
+
+def load_market(market_id: str, commission: float | None = None) -> Market:
+    path = MARKETS_DIR / f"{market_id}.json"
+    if not path.is_file():
+        available = ", ".join(sorted(p.stem for p in MARKETS_DIR.glob("*.json")))
+        raise ValueError(f"Unknown market {market_id!r}. Available: {available}")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    costs = raw["costs"]
+    if commission is not None:
+        costs["commission"] = commission
+    return Market(
+        id=raw["id"],
+        name=raw["name"],
+        members_as_of=raw["members_as_of"],
+        currency=raw["currency"],
+        currency_symbol=raw["currency_symbol"],
+        quote_units=raw["quote_units"],
+        tz=ZoneInfo(raw["timezone"]),
+        open_time=time.fromisoformat(raw["open_time"]),
+        data_ready_time=time.fromisoformat(raw["data_ready_time"]),
+        benchmark=Share(raw["benchmark"]["symbol"], raw["benchmark"]["name"], "Benchmark"),
+        costs=Costs(**costs),
+        shares=tuple(Share(**s) for s in raw["shares"]),
+    )
+
+
+@dataclass(frozen=True)
+class Settings:
+    market: Market
+    provider: str
+    data_dir: Path
+    password: str
+    auto_refresh: bool = True
+
+    @property
+    def db_path(self) -> Path:
+        # Separate file per source, so made-up demo prices never mix with real ones.
+        return self.data_dir / f"{self.market.id}-{self.provider}.db"
+
+
+def load_settings() -> Settings:
+    data_dir = Path(os.environ.get("TB_DATA_DIR", "data"))
+    data_dir.mkdir(parents=True, exist_ok=True)
+    commission = os.environ.get("TB_COMMISSION")
+    return Settings(
+        market=load_market(
+            os.environ.get("TB_MARKET", "uk"), float(commission) if commission else None
+        ),
+        provider=os.environ.get("TB_PROVIDER", "yahoo"),
+        data_dir=data_dir,
+        password=os.environ.get("TB_PASSWORD") or _generated_password(data_dir),
+    )
+
+
+def _generated_password(data_dir: Path) -> str:
+    path = data_dir / "password.txt"
+    if not path.exists():
+        path.touch(mode=0o600)
+        path.write_text(secrets.token_urlsafe(12) + "\n", encoding="utf-8")
+    print(f"TB_PASSWORD is not set. Sign in with the password in {path}", flush=True)
+    return path.read_text(encoding="utf-8").strip()

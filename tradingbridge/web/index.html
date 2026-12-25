@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>TradingBridge</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top" hidden>
+  <a class="brand" href="#today">TradingBridge</a>
+  <nav aria-label="Main">
+    <a href="#today">Today</a>
+    <a href="#portfolio">Portfolio</a>
+    <a href="#shares">Shares</a>
+    <a href="#record">Track record</a>
+  </nav>
+  <button type="button" class="quiet" id="sign-out">Sign out</button>
+</header>
+<div id="notice" role="status"></div>
+<main id="view" tabindex="-1"></main>
+<dialog id="dialog"></dialog>
+</body>
+</html>

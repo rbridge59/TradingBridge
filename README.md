@@ -1,0 +1,88 @@
+# TradingBridge
+
+A share platform you host yourself. Every trading day it ranks the FTSE 100, suggests which shares to buy, and says when to sell them. You try the suggestions with practice money, and the app keeps an honest record of whether they work.
+
+It does not place real trades, and nothing it says is financial advice. No model can reliably pick winning shares. Look at the **Track record** page before you consider acting on a suggestion with real money.
+
+## Run it
+
+You need [Docker](https://docs.docker.com/get-docker/).
+
+```sh
+cp .env.example .env      # then open .env and set TB_PASSWORD
+docker compose up -d --build
+```
+
+Open <http://localhost:8080> and sign in. The first start downloads about ten years of prices, which takes a few minutes. After that it updates itself each weekday evening.
+
+To look around with made-up prices first, set `TB_PROVIDER=demo` in `.env`.
+
+Other devices on your home network can use `http://<your computer's address>:8080`. That connection isn't encrypted, so don't open the port to the internet. To use it away from home, put it behind a VPN such as Tailscale, or a reverse proxy with HTTPS.
+
+Your data is in the `data` Docker volume. `docker compose down -v` deletes it.
+
+## How it decides
+
+1. **Forecast.** Each share is placed in order on six measures: 12-month, 6-month and 1-month return, how much the price swings, distance from its 200-day average, and closeness to its 12-month high. A ridge regression learns from past prices how those places related to the next 60 trading days, and forecasts how far each share will beat or lag the average share.
+2. **Buy** at the next day's opening price if the share is in the top 10%, its forecast is positive and it is above its 200-day average. Skip it if it opens more than a typical day's range above the last close. At most ten ideas run at once.
+3. **Sell** at the next opening price when either:
+   - it closes at or below its stop level, which sits 8% to 20% below its highest close since buying (wider for jumpier shares) and only ever rises; or
+   - it drops out of the top 40% of the rankings.
+
+The rules are in [`strategy.py`](tradingbridge/strategy.py), with the settings at the top.
+
+## What the results do and don't tell you
+
+- The test on past prices uses the same buying and selling code as the live suggestions. Each forecast uses only prices from before the day it was made, and a test in the suite checks that.
+- Costs are included: 0.5% stamp duty on purchases, 0.1% for the spread on each trade, and a £5 dealing fee. Set `TB_COMMISSION` to your broker's fee. A few overseas companies are exempt from stamp duty, but the app charges it on all of them.
+- The past test uses today's FTSE 100 members, so companies that fell out of the index are missing. That makes every share-picking result look better than it would have been. Compare "Following every suggestion" with "A little of every share", which has the same flaw.
+- Live suggestions are saved on the day they are made and never edited or removed. They are the best evidence, and it takes many months to gather enough.
+
+### Results so far
+
+Tested on real prices from March 2020 to December 2026, after costs:
+
+| | Growth a year | Worst fall |
+|---|---|---|
+| Following every suggestion | 6.2% | -31% |
+| FTSE 100 tracker fund | 9.9% | -14% |
+| A little of every share | 15.1% | -21% |
+
+So the method does not beat the market yet: 49% of its top picks beat the average share, about the same as a coin toss. Without costs it would have grown 14.0% a year, still behind owning every share.
+
+Two simpler methods were tried on the same prices. Ranking by 12-month return alone gave 13.3% a year, nearly all of it in the second half of the period. Ranking by return, closeness to the high and calmness gave 3.1%. Neither beat owning every share. Keep a tally of every method tried here: the more that are tried on the same prices, the more likely one looks good by luck.
+
+## Prices
+
+Daily prices come from Yahoo Finance's public chart service. It is free and needs no key, but it is unofficial, for personal use, and can change or limit requests without notice. If it stops working, the app keeps its last prices, says so, and tries again every 30 minutes. To use another source, add a class with a `fetch` method to [`providers.py`](tradingbridge/providers.py).
+
+## Another market
+
+The market is one file, [`markets/uk.json`](tradingbridge/markets/uk.json): the list of shares, currency, opening hours, costs and tracker fund to compare with. Copy it, change it, and set `TB_MARKET` to the new file's name. The FTSE 100 list is correct as of 21 December 2026 and leaves out three members that London prices in dollars or euros: Compass Group, IHG and Metlen. It needs updating when the index changes each quarter.
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TB_PASSWORD` | made up, saved in the data folder | Password for signing in |
+| `TB_PROVIDER` | `yahoo` | `yahoo` or `demo` |
+| `TB_MARKET` | `uk` | Market file to use |
+| `TB_COMMISSION` | `5` | Dealing fee per trade |
+| `TB_PORT` | `8080` | Port for Docker Compose |
+| `TB_DATA_DIR` | `data` | Where the database goes, when run without Docker |
+
+## API
+
+The website uses a JSON API under `/api/v1`, and the iOS app will use the same one. `POST /api/v1/login` with `{"password": "…"}` returns a token to send as `Authorization: Bearer <token>`. The full description is at `/openapi.json`.
+
+## Development
+
+Needs [uv](https://docs.astral.sh/uv/).
+
+```sh
+TB_PROVIDER=demo TB_PASSWORD=dev uv run uvicorn --factory tradingbridge.app:build --reload --port 8080
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+The website is plain HTML, CSS and JavaScript in [`tradingbridge/web`](tradingbridge/web), with no build step.

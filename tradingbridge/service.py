@@ -1,0 +1,632 @@
+"""Ties prices, forecasts, suggestions and the practice account together for the API."""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+
+from . import practice
+from .config import Settings, Share
+from .db import Database, get_setting, load_bars, load_splits, save_history, set_setting
+from .panel import Panel, build_panel
+from .practice import OrderError, Splits, split_factor
+from .providers import Provider, ProviderError, make_provider
+from .strategy import (
+    COOL_OFF,
+    EXIT_RANK,
+    FEATURES,
+    HORIZON,
+    MAX_IDEAS,
+    Backtest,
+    Forecasts,
+    curve_stats,
+    exit_reason,
+    make_forecasts,
+    max_buy_price,
+    pick_entries,
+    run_backtest,
+    stop_distance,
+    stop_price,
+)
+
+log = logging.getLogger("tradingbridge")
+
+RETRY_AFTER = timedelta(minutes=30)
+CHECK_EVERY = 60  # seconds between checks for new prices
+
+EXIT_TEXT = {
+    "stop": "The price closed at or below its stop level.",
+    "rank": f"It dropped out of the top {round((1 - EXIT_RANK) * 100)}% in the rankings.",
+}
+
+
+class NotReady(Exception):
+    """Prices have not been loaded yet."""
+
+
+@dataclass
+class Snapshot:
+    """Everything worked out from one set of prices. Replaced as a whole, never edited."""
+
+    panel: Panel
+    splits: Splits
+    forecasts: Forecasts
+    backtest: Backtest
+
+
+def number(value: float | None, digits: int = 4) -> float | None:
+    return None if value is None or np.isnan(value) else round(float(value), digits)
+
+
+class Service:
+    def __init__(
+        self,
+        settings: Settings,
+        provider: Provider | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ):
+        self.settings = settings
+        self.market = settings.market
+        self.provider = provider or make_provider(settings.provider, settings.market)
+        self.clock = clock
+        self.db = Database(settings.db_path)
+        self.shares = {s.symbol: s for s in self.market.shares}
+        self.snapshot: Snapshot | None = None
+        self.refreshing = False
+        self.progress = 0.0
+        self.last_error: str | None = None
+        self._last_attempt: datetime | None = None
+        self._refresh_lock = threading.Lock()
+        self._write_lock = threading.RLock()
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+
+    # ---- Keeping prices up to date -------------------------------------------------------
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="refresh", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+
+    def _run(self) -> None:
+        try:
+            self.rebuild()
+        except Exception:
+            log.exception("Could not load the saved prices")
+        while not self._stop.is_set():
+            forced = self._wake.is_set()
+            self._wake.clear()
+            if forced or self.refresh_due():
+                try:
+                    self.refresh()
+                except Exception:
+                    log.exception("Refresh failed")
+                    self.last_error = "Something went wrong while updating. See the server log."
+            self._wake.wait(CHECK_EVERY)
+
+    def request_refresh(self) -> None:
+        self._wake.set()
+
+    def refresh_due(self) -> bool:
+        now = self.clock()
+        with self.db.connect() as conn:
+            done = get_setting(conn, "refreshed_for")
+        if done and done >= self.market.last_complete_day(now).isoformat():
+            return False
+        return self._last_attempt is None or now - self._last_attempt >= RETRY_AFTER
+
+    def refresh(self) -> None:
+        """Fetch new prices, then update orders, forecasts and suggestions."""
+        with self._refresh_lock:
+            self.refreshing, self.progress = True, 0.0
+            try:
+                self._refresh()
+            finally:
+                self.refreshing = False
+
+    def _refresh(self) -> None:
+        self._last_attempt = self.clock()
+        until = self.market.last_complete_day(self._last_attempt)
+        symbols = [self.market.benchmark.symbol, *self.shares]
+        with self.db.connect() as conn:
+            symbols += sorted(self._former_symbols(conn))
+        failed = []
+        for i, symbol in enumerate(symbols):
+            if self._stop.is_set():
+                return
+            try:
+                history = self.provider.fetch(symbol, until)
+            except ProviderError as exc:
+                log.warning("No update for %s", exc)
+                failed.append(symbol)
+                # When nothing at all works the source is down: stop asking.
+                if len(failed) == 8 and i == 7:
+                    break
+                continue
+            finally:
+                self.progress = (i + 1) / len(symbols)
+            with self.db.connect() as conn:
+                save_history(conn, symbol, history)
+
+        problem = None
+        if len(failed) > len(symbols) / 4 or self.market.benchmark.symbol in failed:
+            problem = "The price source isn't responding properly. Trying again in 30 minutes."
+        elif failed:
+            problem = f"No new prices for: {', '.join(failed)}."
+        self.rebuild()
+        if self.snapshot and (not failed or len(failed) <= len(symbols) / 4):
+            if self.market.benchmark.symbol not in failed:
+                with self.db.connect() as conn:
+                    set_setting(conn, "refreshed_for", until.isoformat())
+        self.last_error = problem
+
+    def _former_symbols(self, conn: sqlite3.Connection) -> set[str]:
+        """Shares no longer in the market file that are still held, on order or tracked."""
+        rows = conn.execute(
+            "SELECT symbol FROM trades UNION SELECT symbol FROM orders"
+            " UNION SELECT symbol FROM suggestions"
+        )
+        return {r["symbol"] for r in rows} - set(self.shares)
+
+    def rebuild(self) -> None:
+        """Recalculate everything from the saved prices."""
+        with self.db.connect() as conn:
+            bars, splits = load_bars(conn), load_splits(conn)
+        panel = build_panel(self.market, bars)
+        if panel is None:
+            return
+        forecasts = make_forecasts(panel)
+        backtest = run_backtest(panel, forecasts, self.market.costs)
+        snapshot = Snapshot(panel, splits, forecasts, backtest)
+        with self._write_lock:
+            with self.db.connect() as conn:
+                practice.ensure_account(conn, panel.dates[-1])
+                practice.fill_orders(conn, panel, splits, self.market.costs)
+                self._update_suggestions(conn, snapshot)
+            self.snapshot = snapshot
+
+    # ---- Suggestions ---------------------------------------------------------------------
+
+    def _update_suggestions(self, conn: sqlite3.Connection, snap: Snapshot) -> None:
+        panel, forecasts = snap.panel, snap.forecasts
+        last = len(panel.dates) - 1
+        rows = conn.execute("SELECT * FROM suggestions WHERE status NOT IN ('closed', 'missed')")
+        for row in rows.fetchall():
+            j = panel.index.get(row["symbol"])
+            if j is None:
+                continue
+            values = dict(row)
+            if values["status"] == "waiting":
+                t = panel.first_open_from(j, panel.row_after(row["signal_date"]))
+                if t is not None:
+                    factor = split_factor(snap.splits, row["symbol"], row["signal_date"])
+                    bought = panel.open[t, j] <= row["max_price"] / factor
+                    values.update(
+                        status="open" if bought else "missed",
+                        entry_date=panel.dates[t] if bought else None,
+                    )
+            if values["status"] == "closing":
+                t = panel.first_open_from(j, panel.row_after(row["exit_signal_date"]))
+                if t is not None:
+                    values.update(status="closed", exit_date=panel.dates[t])
+            if values["status"] == "open":
+                entry_t = panel.row_from(values["entry_date"])
+                reason = exit_reason(panel, forecasts, j, entry_t, row["stop_pct"], last)
+                if reason:
+                    values.update(
+                        status="closing", exit_reason=reason, exit_signal_date=panel.dates[last]
+                    )
+            conn.execute(
+                "UPDATE suggestions SET status = :status, entry_date = :entry_date,"
+                " exit_signal_date = :exit_signal_date, exit_date = :exit_date,"
+                " exit_reason = :exit_reason WHERE id = :id",
+                values,
+            )
+
+        today = panel.dates[last]
+        if get_setting(conn, "suggested_for") == today:
+            return
+        recent = panel.dates[max(0, last - COOL_OFF)]
+        busy = conn.execute(
+            "SELECT symbol, status FROM suggestions WHERE status IN ('waiting', 'open', 'closing')"
+            " OR (status = 'closed' AND exit_date > ?)",
+            (recent,),
+        ).fetchall()
+        excluded = {panel.index[r["symbol"]] for r in busy if r["symbol"] in panel.index}
+        slots = MAX_IDEAS - sum(1 for r in busy if r["status"] in ("waiting", "open"))
+        for j in pick_entries(panel, forecasts, last, excluded, slots):
+            conn.execute(
+                "INSERT INTO suggestions"
+                " (symbol, signal_date, signal_close, max_price, stop_pct, forecast)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    panel.symbols[j],
+                    today,
+                    float(panel.close[last, j]),
+                    max_buy_price(panel, j, last),
+                    stop_distance(panel, j, last),
+                    float(forecasts.forecast[last, j]),
+                ),
+            )
+        set_setting(conn, "suggested_for", today)
+
+    def _reasons(self, snap: Snapshot, j: int) -> list[str]:
+        """The main facts behind a share's ranking, in plain words."""
+        values = snap.forecasts.features[-1, j]
+        ranks = snap.forecasts.feature_ranks[-1, j]
+        if np.isnan(values).any():
+            return ["It doesn't have a year of prices yet, so it isn't ranked."]
+        value = dict(zip(FEATURES, values, strict=True))
+        rank = dict(zip(FEATURES, ranks, strict=True))
+
+        def move(change: float) -> str:
+            return f"{'Up' if change >= 0 else 'Down'} {abs(change):.0%}"
+
+        side = "above" if value["trend"] >= 0 else "below"
+        swing = "calmer" if rank["volatility"] < 0.5 else "jumpier"
+        swing_share = max(rank["volatility"], 1 - rank["volatility"])
+        return [
+            f"{move(value['momentum_12m'])} over the year to last month, "
+            f"better than {rank['momentum_12m']:.0%} of the list.",
+            f"{move(value['momentum_6m'])} over six months, "
+            f"better than {rank['momentum_6m']:.0%} of the list.",
+            f"The price is {abs(value['trend']):.0%} {side} its 200-day average "
+            f"and {abs(value['near_high']):.0%} off its 12-month high.",
+            f"Its price is {swing} than {swing_share:.0%} of the list.",
+        ]
+
+    # ---- What the app shows --------------------------------------------------------------
+
+    def _ready(self) -> Snapshot:
+        if self.snapshot is None:
+            raise NotReady
+        return self.snapshot
+
+    def share_info(self, symbol: str) -> dict:
+        share = self.shares.get(symbol) or Share(symbol, symbol, "No longer in the index")
+        return {"symbol": symbol, "name": share.name, "sector": share.sector}
+
+    def status(self) -> dict:
+        snap = self.snapshot
+        costs = self.market.costs
+        return {
+            "ready": snap is not None,
+            "refreshing": self.refreshing,
+            "progress": round(self.progress, 2),
+            "error": self.last_error,
+            "demo": self.settings.provider == "demo",
+            "prices_date": snap.panel.dates[-1] if snap else None,
+            "market": self.market.name,
+            "members_as_of": self.market.members_as_of,
+            "currency_symbol": self.market.currency_symbol,
+            "benchmark": self.market.benchmark.name,
+            "next_trade_date": self.market.next_open_day(self.clock()).isoformat(),
+            "costs": {
+                "buy_tax": costs.buy_tax,
+                "slippage": costs.slippage,
+                "commission": costs.commission,
+            },
+        }
+
+    def today(self) -> dict:
+        """What to buy, sell and keep."""
+        snap = self._ready()
+        panel, last = snap.panel, len(snap.panel.dates) - 1
+        with self.db.connect() as conn:
+            account = practice.replay(conn, panel, snap.splits)
+            waiting = conn.execute(
+                "SELECT * FROM suggestions WHERE status = 'waiting' ORDER BY forecast DESC"
+            ).fetchall()
+            running = conn.execute(
+                "SELECT * FROM suggestions WHERE status = 'open' ORDER BY entry_date DESC"
+            ).fetchall()
+            pending = conn.execute("SELECT * FROM orders WHERE status = 'pending'").fetchall()
+        ordered = {(o["side"], o["symbol"]) for o in pending}
+        spoken_for = sum(o["amount"] for o in pending if o["side"] == "buy")
+        free = max(0.0, account.cash - spoken_for)
+        slot = min(account.equity[-1] / MAX_IDEAS, free)
+
+        buys = []
+        for row in waiting:
+            j = panel.index.get(row["symbol"])
+            if j is None:
+                continue
+            factor = split_factor(snap.splits, row["symbol"], row["signal_date"])
+            limit = row["max_price"] / factor
+            buys.append(
+                {
+                    **self.share_info(row["symbol"]),
+                    "price": number(panel.close[last, j]),
+                    "max_price": number(limit),
+                    "stop_price": number(row["signal_close"] / factor * (1 - row["stop_pct"])),
+                    "stop_pct": number(row["stop_pct"]),
+                    "forecast": number(row["forecast"]),
+                    "suggested_amount": round(slot / 100, 2),
+                    "reasons": self._reasons(snap, j),
+                    "held": row["symbol"] in account.positions,
+                    "ordered": ("buy", row["symbol"]) in ordered,
+                }
+            )
+        holdings = self._holdings(snap, account, pending)
+        return {
+            "prices_date": panel.dates[-1],
+            "horizon_days": HORIZON,
+            "buy": buys,
+            "running": [self._running(snap, r) for r in running if r["symbol"] in panel.index],
+            "sell": [h for h in holdings if h["advice"] == "sell"],
+            "hold": [h for h in holdings if h["advice"] == "hold"],
+            "past_picks": snap.forecasts.top_picks,
+            "past_hit_rate": number(snap.forecasts.top_beat_average),
+        }
+
+    def _running(self, snap: Snapshot, row: sqlite3.Row) -> dict:
+        """An earlier suggestion that has not reached its selling point yet."""
+        panel, last = snap.panel, len(snap.panel.dates) - 1
+        j, entry_t = panel.index[row["symbol"]], panel.row_from(row["entry_date"])
+        return {
+            **self._pick(snap, row),
+            "price": number(panel.close[last, j]),
+            "stop_price": number(stop_price(panel, j, entry_t, row["stop_pct"], last)),
+        }
+
+    def _holdings(self, snap: Snapshot, account: practice.Account, pending) -> list[dict]:
+        panel, last = snap.panel, len(snap.panel.dates) - 1
+        out = []
+        for symbol, position in account.positions.items():
+            j = panel.index[symbol]
+            entry_t = panel.row_from(position.entry_date)
+            stop_pct = stop_distance(panel, j, max(0, entry_t - 1))
+            reason = exit_reason(panel, snap.forecasts, j, entry_t, stop_pct, last)
+            priced = np.flatnonzero(~np.isnan(panel.close[:, j]))[-1]
+            price = float(panel.close[priced, j])
+            value = position.shares * price
+            selling = sum(
+                o["shares"] for o in pending if o["side"] == "sell" and o["symbol"] == symbol
+            )
+            out.append(
+                {
+                    **self.share_info(symbol),
+                    "shares": number(position.shares),
+                    "shares_free": number(max(0.0, position.shares - selling)),
+                    "entry_date": position.entry_date,
+                    "cost": round(position.cost / 100, 2),
+                    "price": number(price),
+                    "price_is_old": bool(np.isnan(panel.close[last, j])),
+                    "value": round(value, 2),
+                    "gain": round(value - position.cost / 100, 2),
+                    "gain_pct": number(value * 100 / position.cost - 1),
+                    "stop_price": number(stop_price(panel, j, entry_t, stop_pct, last)),
+                    "rank": number(snap.forecasts.rank[last, j]),
+                    "advice": "sell" if reason else "hold",
+                    "advice_reason": EXIT_TEXT.get(reason or "", ""),
+                }
+            )
+        return sorted(out, key=lambda h: -h["value"])
+
+    def list_shares(self) -> list[dict]:
+        snap = self._ready()
+        panel, last = snap.panel, len(snap.panel.dates) - 1
+        rows = []
+        for symbol, j in panel.index.items():
+            if not panel.member[j]:
+                continue
+            year = snap.forecasts.features[last, j, 0]
+            before = panel.close[last - 1, j] if last else np.nan
+            rows.append(
+                {
+                    **self.share_info(symbol),
+                    "price": number(panel.close[last, j]),
+                    "day_change": number(panel.close[last, j] / before - 1),
+                    "year_return": number(year),
+                    "forecast": number(snap.forecasts.forecast[last, j]),
+                    "rank": number(snap.forecasts.rank[last, j]),
+                }
+            )
+        return sorted(rows, key=lambda r: (r["rank"] is None, -(r["rank"] or 0)))
+
+    def share(self, symbol: str) -> dict | None:
+        snap = self._ready()
+        panel, last = snap.panel, len(snap.panel.dates) - 1
+        j = panel.index.get(symbol)
+        if j is None:
+            return None
+        begin = max(0, last - 504)
+        chart = [
+            [panel.dates[t], number(panel.close[t, j])]
+            for t in range(begin, last + 1)
+            if not np.isnan(panel.close[t, j])
+        ]
+        return {
+            **self.share_info(symbol),
+            "price": number(panel.close[last, j]),
+            "forecast": number(snap.forecasts.forecast[last, j]),
+            "rank": number(snap.forecasts.rank[last, j]),
+            "reasons": self._reasons(snap, j),
+            "chart": chart,
+        }
+
+    def portfolio(self) -> dict:
+        snap = self._ready()
+        panel = snap.panel
+        with self.db.connect() as conn:
+            account = practice.replay(conn, panel, snap.splits)
+            pending = conn.execute(
+                "SELECT * FROM orders WHERE status = 'pending' ORDER BY id"
+            ).fetchall()
+            rejected = conn.execute(
+                "SELECT * FROM orders WHERE status = 'rejected' ORDER BY id DESC LIMIT 5"
+            ).fetchall()
+            trades = conn.execute("SELECT * FROM trades ORDER BY date DESC, id DESC").fetchall()
+        begin = panel.date_index.get(account.dates[0], 0)
+        bench = panel.bench[begin : begin + len(account.dates)]
+        return {
+            "started_on": account.started_on,
+            "starting_cash": account.starting_cash / 100,
+            "cash": round(account.cash / 100, 2),
+            "value": round(account.equity[-1] / 100, 2),
+            "dividends": round(account.dividends / 100, 2),
+            "realised": round(account.realised / 100, 2),
+            "holdings": self._holdings(snap, account, pending),
+            "orders": [self._order(o) for o in pending],
+            "rejected": [self._order(o) for o in rejected],
+            "trades": [
+                {
+                    **self.share_info(t["symbol"]),
+                    "side": t["side"],
+                    "date": t["date"],
+                    "shares": number(t["shares"]),
+                    "price": number(t["price"]),
+                    "costs": t["costs"] / 100,
+                    "cash": t["cash"] / 100,
+                }
+                for t in trades
+            ],
+            "curve": {
+                "dates": account.dates,
+                "account": [round(v / 100, 2) for v in account.equity],
+                "benchmark": [
+                    round(account.starting_cash / 100 * float(b / bench[0]), 2) for b in bench
+                ],
+            },
+        }
+
+    def _order(self, order: sqlite3.Row) -> dict:
+        return {
+            **self.share_info(order["symbol"]),
+            "id": order["id"],
+            "side": order["side"],
+            "amount": None if order["amount"] is None else order["amount"] / 100,
+            "shares": order["shares"],
+            "not_before": order["not_before"],
+            "note": order["note"],
+        }
+
+    def performance(self) -> dict:
+        """How the suggestions have done: live ones first, then the backtest."""
+        snap = self._ready()
+        with self.db.connect() as conn:
+            rows = conn.execute("SELECT * FROM suggestions ORDER BY id DESC").fetchall()
+        picks = [self._pick(snap, row) for row in rows]
+        judged = [p for p in picks if p["return"] is not None]
+        closed = [p for p in judged if p["status"] == "closed"]
+        test = snap.backtest
+        step = max(1, len(test.dates) // 500)  # enough points for a smooth line
+        keep = sorted({*range(0, len(test.dates), step), max(0, len(test.dates) - 1)})
+        keep = keep if test.dates else []
+        wins = [t["return"] > t["benchmark_return"] for t in test.trades]
+        return {
+            "live": {
+                "picks": picks,
+                "judged": len(judged),
+                "closed": len(closed),
+                "beat_benchmark": sum(p["return"] > p["benchmark_return"] for p in judged),
+                "average_return": _mean([p["return"] for p in judged]),
+                "average_benchmark": _mean([p["benchmark_return"] for p in judged]),
+            },
+            "backtest": {
+                "dates": [test.dates[i] for i in keep],
+                "strategy": [round(test.strategy[i], 4) for i in keep],
+                "benchmark": [round(test.benchmark[i], 4) for i in keep],
+                "average_share": [round(test.average_share[i], 4) for i in keep],
+                "stats": {
+                    "strategy": curve_stats(test.strategy),
+                    "benchmark": curve_stats(test.benchmark),
+                    "average_share": curve_stats(test.average_share),
+                },
+                "trades": len(test.trades),
+                "beat_benchmark": _mean(wins),
+                "profitable": _mean([t["return"] > 0 for t in test.trades]),
+            },
+            "forecast": {
+                "past_picks": snap.forecasts.top_picks,
+                "hit_rate": number(snap.forecasts.top_beat_average),
+                "horizon_days": HORIZON,
+            },
+        }
+
+    def _pick(self, snap: Snapshot, row: sqlite3.Row) -> dict:
+        panel = snap.panel
+        j = panel.index.get(row["symbol"])
+        gain = bench = None
+        if row["entry_date"] and j is not None:
+            entry_t = panel.date_index.get(row["entry_date"])
+            exit_t = panel.date_index.get(row["exit_date"]) if row["exit_date"] else None
+            if entry_t is not None:
+                last = np.flatnonzero(~np.isnan(panel.adj[:, j]))[-1]
+                if exit_t is not None:
+                    end, bench_end = panel.adj_open[exit_t, j], panel.bench_open[exit_t]
+                else:
+                    end, bench_end = panel.adj[last, j], panel.bench[last]
+                costs = self.market.costs
+                sides = 2 if exit_t is not None else 1
+                charge = costs.buy_tax + sides * costs.slippage
+                gain = float(end / panel.adj_open[entry_t, j]) - 1 - charge
+                bench = float(bench_end / panel.bench_open[entry_t]) - 1
+        return {
+            **self.share_info(row["symbol"]),
+            "suggested_on": row["signal_date"],
+            "status": row["status"],
+            "entry_date": row["entry_date"],
+            "exit_date": row["exit_date"],
+            "exit_reason": EXIT_TEXT.get(row["exit_reason"] or "", ""),
+            "forecast": number(row["forecast"]),
+            "return": number(gain),
+            "benchmark_return": number(bench),
+        }
+
+    # ---- Practice account actions --------------------------------------------------------
+
+    def place_order(
+        self,
+        side: str,
+        symbol: str,
+        amount: float | None,
+        shares: float | None,
+        max_price: float | None = None,
+    ) -> int:
+        snap = self._ready()
+        now = self.clock()
+        with self._write_lock, self.db.connect() as conn:
+            return practice.place_order(
+                conn,
+                snap.panel,
+                snap.splits,
+                side=side,
+                symbol=symbol,
+                amount=None if amount is None else round(amount * 100),
+                max_price=max_price,
+                shares=shares,
+                now=now.isoformat(),
+                not_before=self.market.next_open_day(now).isoformat(),
+            )
+
+    def cancel_order(self, order_id: int) -> bool:
+        # An order that could already have traded must not be cancelled with hindsight.
+        today = self.market.next_open_day(self.clock()).isoformat()
+        with self._write_lock, self.db.connect() as conn:
+            order = conn.execute(
+                "SELECT * FROM orders WHERE id = ? AND status = 'pending'", (order_id,)
+            ).fetchone()
+            if order is None:
+                return False
+            if order["not_before"] < today:
+                raise OrderError("The market has opened, so this order can't be cancelled now.")
+            conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (order_id,))
+        return True
+
+    def reset_account(self, starting_cash: float) -> None:
+        snap = self._ready()
+        with self._write_lock, self.db.connect() as conn:
+            practice.reset(conn, snap.panel.dates[-1], round(starting_cash * 100))
+
+
+def _mean(values: list) -> float | None:
+    return number(float(np.mean(values))) if values else None
