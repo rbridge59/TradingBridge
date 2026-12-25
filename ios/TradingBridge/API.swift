@@ -15,9 +15,9 @@ struct API {
     /// Accepts what people type, such as "192.168.1.20:8080" or "https://trade.example.com/".
     static func serverURL(from text: String) -> URL? {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        while text.hasSuffix("/") { text.removeLast() }
         guard !text.isEmpty else { return nil }
         if !text.contains("://") { text = "http://" + text }
+        while text.hasSuffix("/") { text.removeLast() }
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme), url.host()?.isEmpty == false
         else { return nil }
