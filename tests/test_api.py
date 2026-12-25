@@ -27,7 +27,7 @@ def test_every_private_route_needs_signing_in(client):
             url = path.replace("{symbol}", "BARC.L").replace("{order_id}", "1")
             assert client.request(method, url, json={}).status_code == 401, (method, path)
             checked += 1
-    assert checked == 11
+    assert checked == 13
 
 
 def test_wrong_passwords_are_limited(client):
@@ -45,7 +45,7 @@ def test_before_and_after_prices_load(signed_in, service):
     assert signed_in.get("/api/v1/status").json()["ready"] is False
     assert signed_in.get("/api/v1/today").status_code == 503
     service.refresh()
-    for path in ("today", "shares", "portfolio", "performance", "shares/BARC.L"):
+    for path in ("today", "shares", "portfolio", "habits", "performance", "shares/BARC.L"):
         assert signed_in.get(f"/api/v1/{path}").status_code == 200, path
     assert signed_in.get("/api/v1/shares/NOPE").status_code == 404
 
@@ -62,6 +62,14 @@ def test_order_checks(signed_in, service):
     assert order(side="sell", symbol="BARC.L", shares=1) == 409
     assert signed_in.delete("/api/v1/orders/1").status_code == 204
     assert signed_in.delete("/api/v1/orders/1").status_code == 404
+
+
+def test_limits_are_saved_and_checked(signed_in, service):
+    service.refresh()
+    assert signed_in.put("/api/v1/limits", json={"max_fall": 0.2, "max_share": 0.1}).is_success
+    assert signed_in.get("/api/v1/habits").json()["limits"] == {"max_fall": 0.2, "max_share": 0.1}
+    bad = signed_in.put("/api/v1/limits", json={"max_fall": 0, "max_share": 5})
+    assert bad.status_code == 422
 
 
 def test_website_is_served(client):

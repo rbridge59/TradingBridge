@@ -50,6 +50,11 @@ class Reset(BaseModel):
     starting_cash: float = Field(ge=100, le=10_000_000)
 
 
+class Limits(BaseModel):
+    max_fall: float = Field(ge=0.01, le=1, description="Furthest fall from the highest value")
+    max_share: float = Field(ge=0.01, le=1, description="Most of the account in one share")
+
+
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -143,6 +148,14 @@ def create_app(service: Service) -> FastAPI:
     @private.post("/portfolio/reset", status_code=204)
     def reset(body: Reset) -> None:
         service.reset_account(body.starting_cash)
+
+    @private.get("/habits")
+    def habits() -> dict:
+        return service.habits()
+
+    @private.put("/limits", status_code=204)
+    def limits(body: Limits) -> None:
+        service.set_limits(body.max_fall, body.max_share)
 
     @private.post("/orders", status_code=201)
     def place_order(body: NewOrder) -> dict:

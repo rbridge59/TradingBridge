@@ -100,14 +100,14 @@ def replay(
             account.cash += paid
             account.dividends += paid
         for trade in trades[day]:
-            _apply(account, trade, split_factor(splits, trade["symbol"], day))
+            apply_trade(account, trade, split_factor(splits, trade["symbol"], day))
         value = sum(p.shares * close[t, panel.index[s]] * 100 for s, p in account.positions.items())
         account.dates.append(day)
         account.equity.append(account.cash + value)
     return account
 
 
-def _apply(account: Account, trade: sqlite3.Row, factor: float) -> None:
+def apply_trade(account: Account, trade: sqlite3.Row, factor: float) -> None:
     symbol, shares = trade["symbol"], trade["shares"] * factor
     account.cash += trade["cash"]
     position = account.positions.get(symbol)

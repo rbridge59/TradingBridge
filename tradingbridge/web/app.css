@@ -114,6 +114,20 @@ details ul { margin: .25rem 0 0; padding-left: 1.2rem; }
 .figures dt { color: var(--muted); font-size: .875rem; }
 .figures dd { margin: 0; font-size: 1.35rem; font-weight: 650; }
 
+.caution {
+  margin: 1rem 0; padding: .75rem 1rem; border-radius: 8px;
+  background: var(--warn-bg); color: var(--warn-text);
+}
+.caution p { margin: 0 0 .35rem; }
+.check { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; align-items: start; }
+.check h2 { font-size: 1.05rem; margin: 0; }
+.check p { grid-column: 1 / -1; margin: 0; }
+.tag { font-size: .875rem; font-weight: 600; color: var(--muted); }
+.tag.ok { color: var(--up); }
+.tag.watch { padding: 0 .5rem; border-radius: 6px; background: var(--warn-bg); color: var(--warn-text); }
+.limits { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; }
+.limits div { flex: 1 1 240px; }
+
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .6rem .75rem; text-align: right; border-bottom: 1px solid var(--line); }

@@ -28,6 +28,7 @@ ENTRY_RANK = 0.90  # buy only from the top 10%
 EXIT_RANK = 0.60  # sell once a share falls out of the top 40%
 COOL_OFF = 10  # trading days before suggesting a share again after selling it
 MIN_STOP, MAX_STOP = 0.08, 0.20
+FLAT_MONTH = 0.01  # the tracker moving less than this in a month counts as flat
 
 FEATURES = {
     "momentum_12m": "12-month return, leaving out the latest month",
@@ -293,6 +294,31 @@ def _last_known(values: np.ndarray, t: int, j: int) -> float:
     while np.isnan(values[t, j]):
         t -= 1
     return float(values[t, j])
+
+
+def monthly_conditions(test: Backtest) -> list[dict]:
+    """Average month for each curve, split by whether the tracker rose, fell or barely moved."""
+    ends = [i for i in range(len(test.dates) - 1) if test.dates[i][:7] != test.dates[i + 1][:7]]
+    # Whole months only: from the end of one month to the end of the next.
+    curves = np.array([test.strategy, test.benchmark, test.average_share])[:, ends]
+    moves = curves[:, 1:] / curves[:, :-1] - 1
+    market = moves[1]
+    groups = {
+        "rising": market > FLAT_MONTH,
+        "flat": np.abs(market) <= FLAT_MONTH,
+        "falling": market < -FLAT_MONTH,
+    }
+    return [
+        {
+            "market": name,
+            "months": int(chosen.sum()),
+            "strategy": float(moves[0, chosen].mean()),
+            "benchmark": float(moves[1, chosen].mean()),
+            "average_share": float(moves[2, chosen].mean()),
+        }
+        for name, chosen in groups.items()
+        if chosen.any()
+    ]
 
 
 def curve_stats(curve: list[float]) -> dict | None:

@@ -74,13 +74,21 @@ function table(columns, rows) {
 
 // ---- Dialogs --------------------------------------------------------------------------
 
-function openForm({ title, text, field, action, submit }) {
+// `check` turns the number typed so far into a warning, or nothing.
+function openForm({ title, text, field, action, submit, check }) {
   const error = h("p", { class: "error", role: "alert", hidden: true });
   const button = h("button", { type: "submit" }, action);
   const input = h("input", { id: "amount", type: "number", inputmode: "decimal", required: true, ...field.attrs });
+  const warning = h("p", { class: "caution", role: "status", hidden: true });
+  const recheck = () => {
+    warning.textContent = check?.(Number(input.value)) || "";
+    warning.hidden = !warning.textContent;
+  };
+  input.addEventListener("input", recheck);
+  recheck();
   const form = h("form", {},
     h("h2", {}, title), text.map((t) => h("p", { class: "muted" }, t)),
-    h("label", { for: "amount" }, field.label), input, error,
+    h("label", { for: "amount" }, field.label), input, warning, error,
     h("div", { class: "row" }, button,
       h("button", { type: "button", class: "second", onclick: () => dialog.close() }, "Cancel")));
   form.querySelector("h2").style.marginTop = 0;
@@ -102,7 +110,20 @@ function openForm({ title, text, field, action, submit }) {
   input.select();
 }
 
-function buy(share, { amount = 1000, maxPrice = null } = {}) {
+// What the person's own limits say about spending this much on a share.
+function limitCheck(symbol, { limits, fall, value, committed }) {
+  return (amount) => {
+    const size = ((committed[symbol] ?? 0) + amount) / value;
+    return [
+      fall >= limits.max_fall && `Your account has fallen ${percent(fall)} from its highest value, past your limit of ${percent(limits.max_fall, 0)}. Your own rule is to stop buying.`,
+      size > limits.max_share && `This would put ${percent(size)} of your account in one share. Your limit is ${percent(limits.max_share, 0)}.`,
+    ].filter(Boolean).join(" ");
+  };
+}
+
+async function buy(share, { amount = 1000, maxPrice = null } = {}) {
+  let check;
+  try { check = limitCheck(share.symbol, await api("/habits")); } catch (exc) { return handle(exc); }
   const { buy_tax, slippage, commission } = status.costs;
   openForm({
     title: `Buy ${share.name}`,
@@ -112,6 +133,7 @@ function buy(share, { amount = 1000, maxPrice = null } = {}) {
       `Costs are taken off as they would be for real: ${percent(buy_tax)} tax, about ${percent(slippage)} for the spread and a ${money(commission)} dealing fee.`,
     ].filter(Boolean),
     field: { label: `Practice money to spend (${currency()})`, attrs: { min: 1, step: "0.01", value: Math.floor(amount) || "" } },
+    check,
     action: "Place practice order",
     submit: (value) => api("/orders", {
       method: "POST", body: { side: "buy", symbol: share.symbol, amount: value, max_price: maxPrice },
@@ -232,6 +254,9 @@ const holdingColumns = [
   { head: "", cell: (r) => sellButton(r, "second") },
 ];
 
+const warningList = (warnings) => warnings.length > 0
+  && h("div", { class: "caution" }, warnings.map((w) => h("p", {}, w)), h("a", { href: "#habits" }, "Your limits and habits"));
+
 async function todayPage() {
   const d = await api("/today");
   const costs = status.costs;
@@ -242,6 +267,7 @@ async function todayPage() {
   return [
     h("h1", {}, "What to do today"),
     h("p", { class: "muted" }, `Worked out from closing prices on ${date(d.prices_date)}.`),
+    warningList(d.warnings),
     d.sell.length > 0 && [h("h2", {}, "Sell"), h("div", { class: "stack" }, d.sell.map(sellIdea))],
     claudeSection(d.claude),
     h("h2", {}, "Buy: ideas from price trends"),
@@ -264,6 +290,7 @@ async function portfolioPage() {
   return [
     h("h1", {}, "Practice portfolio"),
     h("p", { class: "muted" }, `Started with ${money(p.starting_cash)} of practice money on ${date(p.started_on)}.`),
+    warningList(p.warnings),
     facts([
       ["Total value", money(p.value)],
       ["Gain or loss", signedMoney(Math.round(gain * 100) / 100)],
@@ -275,6 +302,7 @@ async function portfolioPage() {
       dates: p.curve.dates, format: (v) => money(v, 0), label: "Value of your practice portfolio over time",
       series: [{ name: "Your portfolio", values: p.curve.account }, { name: status.benchmark, values: p.curve.benchmark }],
     })),
+    h("p", { class: "gap" }, h("a", { href: "#habits" }, "Check your trading habits and limits")),
     p.orders.length > 0 && [h("h2", {}, "Waiting to trade"), table([
       { head: "Order", cell: (o) => [o.side === "buy" ? "Buy " : "Sell ", shareLink(o)] },
       { head: "Size", cell: (o) => (o.amount === null ? `${count(o.shares)} shares` : money(o.amount)) },
@@ -298,6 +326,45 @@ async function portfolioPage() {
     h("h2", {}, "Start again"),
     h("p", { class: "muted" }, "Clear the practice portfolio and choose a new starting amount."),
     h("button", { type: "button", class: "second", onclick: () => resetAccount(p.starting_cash) }, "Start again"),
+  ];
+}
+
+const CHECK_STATUS = { ok: "Fine", watch: "Worth a look", waiting: "Not enough yet" };
+
+function limitsForm({ limits }) {
+  const field = (id, label, value) => {
+    const input = h("input", { id, type: "number", inputmode: "decimal", min: 1, max: 100, step: "any", required: true, value: Number((value * 100).toFixed(2)) });
+    return { input, box: h("div", {}, h("label", { for: id }, label), input) };
+  };
+  const fall = field("max-fall", "Furthest fall from the highest value (%)", limits.max_fall);
+  const share = field("max-share", "Most in one share (% of the account)", limits.max_share);
+  const form = h("form", { class: "panel limits" }, fall.box, share.box, h("button", { type: "submit" }, "Save limits"));
+  const save = act(() => api("/limits", {
+    method: "PUT", body: { max_fall: Number(fall.input.value) / 100, max_share: Number(share.input.value) / 100 },
+  }));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    save({ target: form.querySelector("button") });
+  });
+  return form;
+}
+
+async function habitsPage() {
+  const d = await api("/habits");
+  const largest = Math.max(0, ...Object.values(d.committed)) / d.value;
+  return [
+    h("h1", {}, "Your trading habits"),
+    h("p", { class: "muted" }, `Worked out from your ${count(d.purchases)} practice ${d.purchases === 1 ? "purchase" : "purchases"} and ${count(d.sales)} ${d.sales === 1 ? "sale" : "sales"}. Gains and losses here are after costs and leave out dividends.`),
+    warningList(d.warnings),
+    h("div", { class: "stack gap" }, d.checks.map((c) => h("article", { class: "panel check" },
+      h("h2", {}, c.title), h("span", { class: `tag ${c.status}` }, CHECK_STATUS[c.status]), h("p", {}, c.text)))),
+    h("h2", {}, "Your limits"),
+    h("p", { class: "muted" }, "Decide these while you're calm. The app warns you when you get close or go past one, and before you place an order that would. It doesn't stop the order."),
+    facts([
+      ["Below its highest value now", percent(d.fall)],
+      ["Largest share, held or on order", percent(largest)],
+    ], "figures"),
+    limitsForm(d),
   ];
 }
 
@@ -351,17 +418,20 @@ async function sharePage(symbol) {
 function verdict(stats, forecast) {
   if (!stats.strategy) return "There isn't enough price history yet to test the method.";
   const ahead = stats.strategy.yearly_return - stats.average_share.yearly_return;
-  const lead = `After costs, following every suggestion would have grown ${percent(stats.strategy.yearly_return)} a year, against ${percent(stats.average_share.yearly_return)} for simply owning a little of every share.`;
+  const lead = `After costs, following every suggestion would have returned ${signed(stats.strategy.yearly_return)} a year, against ${signed(stats.average_share.yearly_return)} for simply owning a little of every share.`;
   if (ahead <= 0) return `${lead} On this evidence the suggestions don't beat the market, so don't use them with real money.`;
   if (forecast.hit_rate < 0.53) return `${lead} That lead is weak evidence, because the individual forecasts were right only slightly more often than a coin toss.`;
   return `${lead} That is encouraging, but past results often don't repeat, so watch how the live suggestions do.`;
 }
 
+const MARKETS = { rising: "Rising", flat: "Flat", falling: "Falling" };
 const PICK_STATUS = { waiting: "New", open: "Running", closing: "Selling", closed: "Sold", missed: "Skipped, opened too high" };
 
 function liveRecord(record) {
   if (!record.picks.length) return h("p", { class: "panel" }, "No suggestions yet.");
   return [
+    record.closed < record.closed_needed && h("p", { class: "muted" },
+      `Too early to judge: ${record.closed} finished so far, and ${record.closed_needed} is the least worth looking at. Even then, luck plays a large part.`),
     record.judged > 0 && facts([
       ["Suggestions bought", String(record.judged)],
       [`Beat the ${status.benchmark}`, `${record.beat_benchmark} of ${record.judged}`],
@@ -411,6 +481,16 @@ async function recordPage() {
         { name: status.benchmark, ...stats.benchmark },
         { name: "A little of every share", ...stats.average_share },
       ]),
+      backtest.conditions.length > 0 && [
+        h("h2", {}, "In different markets"),
+        h("p", { class: "muted" }, `The average month, grouped by what the ${status.benchmark} did. Between −1% and +1% counts as flat.`),
+        table([
+          { head: "Market", cell: (r) => [MARKETS[r.market], h("div", { class: "muted small" }, `${r.months} ${r.months === 1 ? "month" : "months"}`)] },
+          { head: "Every suggestion", cell: (r) => change(r.strategy) },
+          { head: status.benchmark, cell: (r) => change(r.benchmark) },
+          { head: "Every share", cell: (r) => change(r.average_share) },
+        ], backtest.conditions),
+      ],
       h("h2", {}, "How to read the test"),
       h("ul", {},
         h("li", {}, `Forecasts only ever used prices from before the day they were made. ${percent(forecast.hit_rate, 0)} of ${count(forecast.past_picks)} top picks beat the average share; a coin toss would get 50%.`),
@@ -422,7 +502,7 @@ async function recordPage() {
 
 // ---- Page switching -------------------------------------------------------------------
 
-const pages = { today: todayPage, portfolio: portfolioPage, shares: sharesPage, share: sharePage, record: recordPage };
+const pages = { today: todayPage, portfolio: portfolioPage, habits: habitsPage, shares: sharesPage, share: sharePage, record: recordPage };
 
 function act(fn) {
   return async (event) => {
@@ -476,7 +556,7 @@ async function draw() {
   const [name, arg] = location.hash.slice(1).split("/");
   const page = pages[name] ? name : "today";
   for (const link of header.querySelectorAll("nav a")) {
-    const on = link.hash === `#${page === "share" ? "shares" : page}`;
+    const on = link.hash === `#${{ share: "shares", habits: "portfolio" }[page] ?? page}`;
     if (on) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
   const content = status.ready

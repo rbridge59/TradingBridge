@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 
-from . import practice
+from . import habits, practice
 from .config import Settings, Share
 from .db import Database, get_setting, load_bars, load_splits, save_history, set_setting
 from .panel import Panel, build_panel
@@ -31,6 +31,7 @@ from .strategy import (
     exit_reason,
     make_forecasts,
     max_buy_price,
+    monthly_conditions,
     pick_entries,
     run_backtest,
     stop_distance,
@@ -40,6 +41,7 @@ from .strategy import (
 log = logging.getLogger("tradingbridge")
 
 RETRY_AFTER = timedelta(minutes=30)
+MIN_FINISHED = 30  # finished suggestions before a live record is worth judging at all
 CHECK_EVERY = 60  # seconds between checks for new prices
 
 EXIT_TEXT = {
@@ -360,6 +362,7 @@ class Service:
             }
             claude = self.reviews.summary(conn)
             holdings = self._holdings(snap, conn, account, pending)
+            warnings = self._warnings(conn, account, holdings)
         ordered = {(o["side"], o["symbol"]) for o in pending}
         spoken_for = sum(o["amount"] for o in pending if o["side"] == "buy")
         free = max(0.0, account.cash - spoken_for)
@@ -395,6 +398,7 @@ class Service:
         return {
             "prices_date": panel.dates[-1],
             "horizon_days": HORIZON,
+            "warnings": warnings,
             "buy": buys["prices"],
             "running": followed["prices"],
             "claude": {**claude, "buy": buys["claude"], "running": followed["claude"]},
@@ -515,6 +519,7 @@ class Service:
             ).fetchall()
             trades = conn.execute("SELECT * FROM trades ORDER BY date DESC, id DESC").fetchall()
             holdings = self._holdings(snap, conn, account, pending)
+            warnings = self._warnings(conn, account, holdings)
         begin = panel.date_index.get(account.dates[0], 0)
         bench = panel.bench[begin : begin + len(account.dates)]
         return {
@@ -524,6 +529,7 @@ class Service:
             "value": round(account.equity[-1] / 100, 2),
             "dividends": round(account.dividends / 100, 2),
             "realised": round(account.realised / 100, 2),
+            "warnings": warnings,
             "holdings": holdings,
             "orders": [self._order(o) for o in pending],
             "rejected": [self._order(o) for o in rejected],
@@ -547,6 +553,39 @@ class Service:
                 ],
             },
         }
+
+    def _warnings(
+        self, conn: sqlite3.Connection, account: practice.Account, holdings: list[dict]
+    ) -> list[str]:
+        worth = {h["symbol"]: h["value"] * 100 for h in holdings}
+        return habits.limit_warnings(
+            account, habits.load_limits(conn), worth, lambda s: self.share_info(s)["name"]
+        )
+
+    def habits(self) -> dict:
+        """The person's limits, where the account stands against them, and their habits."""
+        snap = self._ready()
+        with self.db.connect() as conn:
+            account = practice.replay(conn, snap.panel, snap.splits)
+            pending = conn.execute("SELECT * FROM orders WHERE status = 'pending'").fetchall()
+            holdings = self._holdings(snap, conn, account, pending)
+            committed = {h["symbol"]: h["value"] for h in holdings}
+            for order in pending:
+                if order["side"] == "buy":
+                    before = committed.get(order["symbol"], 0.0)
+                    committed[order["symbol"]] = round(before + order["amount"] / 100, 2)
+            return {
+                **habits.review(conn, snap.panel, snap.splits, account),
+                "limits": habits.load_limits(conn),
+                "warnings": self._warnings(conn, account, holdings),
+                "fall": number(habits.current_fall(account)),
+                "value": round(account.equity[-1] / 100, 2),
+                "committed": committed,  # held or on order, by share
+            }
+
+    def set_limits(self, max_fall: float, max_share: float) -> None:
+        with self.write_lock, self.db.connect() as conn:
+            habits.save_limits(conn, max_fall, max_share)
 
     def _order(self, order: sqlite3.Row) -> dict:
         return {
@@ -583,6 +622,7 @@ class Service:
                     "benchmark": curve_stats(test.benchmark),
                     "average_share": curve_stats(test.average_share),
                 },
+                "conditions": monthly_conditions(test) if test.dates else [],
                 "trades": len(test.trades),
                 "beat_benchmark": _mean(wins),
                 "profitable": _mean([t["return"] > 0 for t in test.trades]),
@@ -601,6 +641,7 @@ class Service:
             "picks": picks,
             "judged": len(judged),
             "closed": sum(p["status"] == "closed" for p in judged),
+            "closed_needed": MIN_FINISHED,
             "beat_benchmark": sum(p["return"] > p["benchmark_return"] for p in judged),
             "average_return": _mean([p["return"] for p in judged]),
             "average_benchmark": _mean([p["benchmark_return"] for p in judged]),
