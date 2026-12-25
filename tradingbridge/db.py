@@ -49,9 +49,27 @@ CREATE TABLE IF NOT EXISTS suggestions (
   stop_pct REAL NOT NULL, forecast REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'waiting'
     CHECK (status IN ('waiting', 'open', 'closing', 'closed', 'missed')),
-  entry_date TEXT, exit_signal_date TEXT, exit_date TEXT, exit_reason TEXT
+  entry_date TEXT, exit_signal_date TEXT, exit_date TEXT, exit_reason TEXT,
+  source TEXT NOT NULL DEFAULT 'prices',  -- or 'claude'
+  study_id INTEGER REFERENCES studies(id)
+);
+
+-- Everything Claude has said about a share, kept for the same reason. Cost is in dollars.
+CREATE TABLE IF NOT EXISTS studies (
+  id INTEGER PRIMARY KEY, review TEXT NOT NULL, symbol TEXT NOT NULL, studied_at TEXT NOT NULL,
+  view TEXT, conviction INTEGER, summary TEXT, results_used TEXT,
+  reasons TEXT, risks TEXT, sources TEXT, model TEXT, cost REAL, error TEXT,
+  UNIQUE (review, symbol)
 );
 """
+
+# Columns added since the first version, for databases made before then.
+NEW_COLUMNS = {
+    "suggestions": {
+        "source": "TEXT NOT NULL DEFAULT 'prices'",
+        "study_id": "INTEGER REFERENCES studies(id)",
+    },
+}
 
 
 class Database:
@@ -60,6 +78,11 @@ class Database:
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA)
+            for table, columns in NEW_COLUMNS.items():
+                present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in present:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

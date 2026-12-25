@@ -9,6 +9,8 @@ services:
       TB_PROVIDER: ${TB_PROVIDER:-yahoo}
       TB_MARKET: ${TB_MARKET:-uk}
       TB_COMMISSION: ${TB_COMMISSION:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      TB_CLAUDE_MODEL: ${TB_CLAUDE_MODEL:-}
     volumes:
       - data:/data
 

@@ -153,14 +153,63 @@ function buyIdea(idea) {
     h("div", {}, h("h3", {}, shareLink(idea)),
       h("div", { class: "muted small" }, `${idea.symbol} · ${idea.sector}`)),
     h("div", { class: "act" }, act),
+    idea.study && h("p", { class: "full" }, idea.study.summary),
     facts([
       ["Last close", money(idea.price)],
       ["Buy", `At the next open, up to ${money(idea.max_price)}`],
       ["Sell", `If it closes at or below ${money(idea.stop_price)}, or the app says so`],
-      ["Forecast against the average share", `${signed(idea.forecast)} over 3 months`],
+      idea.study ? ["Claude's conviction", `${idea.study.conviction} out of 5`]
+        : ["Forecast against the average share", `${signed(idea.forecast)} over 3 months`],
     ]),
-    h("details", {}, h("summary", {}, "Why this share"), h("ul", {}, idea.reasons.map((r) => h("li", {}, r)))));
+    h("details", {}, h("summary", {}, "Why this share"),
+      idea.study ? studyDetails(idea.study) : h("ul", {}, idea.reasons.map((r) => h("li", {}, r)))));
 }
+
+// Reasons, risks and sources from one of Claude's studies. Only web addresses become links.
+function studyDetails(study) {
+  return [
+    h("h4", {}, "For"), h("ul", {}, study.reasons.map((r) => h("li", {}, r))),
+    h("h4", {}, "What could go wrong"), h("ul", {}, study.risks.map((r) => h("li", {}, r))),
+    h("p", { class: "muted small" }, `Results used: ${study.results_used}. Studied ${date(study.studied_on)}.`),
+    study.sources.length > 0 && [h("h4", {}, "Sources"), h("ul", {}, study.sources
+      .filter((s) => /^https?:\/\//.test(s.url))
+      .map((s) => h("li", {}, h("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title))))],
+  ];
+}
+
+const VIEWS = { buy: "Buy", hold: "Hold", avoid: "Avoid" };
+
+function claudeProgress(c) {
+  if (c.error) return c.error;
+  const failed = c.failed ? ` ${c.failed} couldn't be judged.` : "";
+  if (c.reviewing) return `Claude is studying companies now: ${c.studied} of ${c.shortlisted} done. New ideas appear when it has finished them all.`;
+  if (!c.review_date) return "Claude's first review starts once prices are up to date.";
+  if (!c.finished) return `Claude has studied ${c.studied} of ${c.shortlisted} companies and will carry on soon.`;
+  return `On ${date(c.review_date)} Claude read the results and news of ${c.studied} companies and rated ${c.said_buy} of them a buy.${failed} The next review is due on ${date(c.next_review)}.`;
+}
+
+function claudeSection(c) {
+  if (!c.enabled && !c.buy.length && !c.running.length) {
+    return h("p", { class: "muted small" }, "Claude can also study company results and news and suggest shares. To turn that on, add an API key as the README explains.");
+  }
+  return [
+    h("h2", {}, "Buy: Claude's ideas"),
+    c.enabled && h("p", { class: "muted" }, claudeProgress(c)),
+    h("p", { class: "muted" }, "Claude can be wrong or misread a report, and this can't be tested on past years, so check the sources and the track record."),
+    c.buy.length > 0 ? h("div", { class: "stack" }, c.buy.map(buyIdea))
+      : h("p", { class: "panel" }, "Nothing new from Claude today."),
+    c.running.length > 0 && [h("h3", { class: "gap" }, "Claude's earlier ideas still running"), runningTable(c.running)],
+    c.cost_this_month !== null && h("p", { class: "muted small gap" }, `Claude has cost about $${c.cost_this_month.toFixed(2)} this month. Your Claude Console account has the exact figure.`),
+  ];
+}
+
+const runningTable = (rows) => table([
+  { head: "Share", cell: shareLink },
+  { head: "Since", cls: "left wide", cell: (r) => date(r.entry_date) },
+  { head: "Price", cell: (r) => money(r.price) },
+  { head: "Return so far", cell: (r) => change(r.return) },
+  { head: "Sell at or below", cell: (r) => money(r.stop_price) },
+], rows);
 
 function sellIdea(holding) {
   return h("article", { class: "panel idea" },
@@ -194,22 +243,17 @@ async function todayPage() {
     h("h1", {}, "What to do today"),
     h("p", { class: "muted" }, `Worked out from closing prices on ${date(d.prices_date)}.`),
     d.sell.length > 0 && [h("h2", {}, "Sell"), h("div", { class: "stack" }, d.sell.map(sellIdea))],
-    h("h2", {}, "Buy"),
+    claudeSection(d.claude),
+    h("h2", {}, "Buy: ideas from price trends"),
     h("p", { class: "muted" }, `${skill} Buying and later selling costs about ${percent(roundTrip)} plus two ${money(costs.commission)} fees, so a forecast smaller than that is unlikely to pay for itself.`),
     d.buy.length
       ? h("div", { class: "stack" }, d.buy.map(buyIdea))
       : h("p", { class: "panel" }, "Nothing new to buy today. New ideas appear when an earlier one is sold and another share qualifies."),
     d.hold.length > 0 && [h("h2", {}, "Keep"), table(holdingColumns, d.hold)],
     d.running.length > 0 && [
-      h("h2", {}, "Earlier ideas still running"),
+      h("h2", {}, "Earlier price-trend ideas still running"),
       h("p", { class: "muted" }, "These haven't reached their selling point yet. Their prices have moved since they were suggested."),
-      table([
-        { head: "Share", cell: shareLink },
-        { head: "Since", cls: "left wide", cell: (r) => date(r.entry_date) },
-        { head: "Price", cell: (r) => money(r.price) },
-        { head: "Return so far", cell: (r) => change(r.return) },
-        { head: "Sell at or below", cell: (r) => money(r.stop_price) },
-      ], d.running)],
+      runningTable(d.running)],
   ];
 }
 
@@ -291,6 +335,13 @@ async function sharePage(symbol) {
       dates: d.chart.map((c) => c[0]), series: [{ name: "Price", values: d.chart.map((c) => c[1]) }],
       format: (v) => money(v), label: `${d.name} closing price over two years`,
     })),
+    d.study && [
+      h("h2", {}, "Claude's view"),
+      h("div", { class: "panel study" },
+        h("p", {}, h("strong", {}, `${VIEWS[d.study.view]}. `), d.study.summary),
+        h("p", { class: "muted" }, `Conviction ${d.study.conviction} out of 5.`),
+        studyDetails(d.study)),
+    ],
     h("h2", {}, "Behind the ranking"),
     h("ul", {}, d.reasons.map((r) => h("li", {}, r))),
     d.price !== null && h("button", { type: "button", onclick: () => buy(d) }, "Buy with practice money"),
@@ -306,28 +357,39 @@ function verdict(stats, forecast) {
   return `${lead} That is encouraging, but past results often don't repeat, so watch how the live suggestions do.`;
 }
 
+const PICK_STATUS = { waiting: "New", open: "Running", closing: "Selling", closed: "Sold", missed: "Skipped, opened too high" };
+
+function liveRecord(record) {
+  if (!record.picks.length) return h("p", { class: "panel" }, "No suggestions yet.");
+  return [
+    record.judged > 0 && facts([
+      ["Suggestions bought", String(record.judged)],
+      [`Beat the ${status.benchmark}`, `${record.beat_benchmark} of ${record.judged}`],
+      ["Average return", change(record.average_return)],
+      [`${status.benchmark}, same dates`, change(record.average_benchmark)],
+    ], "figures"),
+    table([
+      { head: "Share", cell: shareLink },
+      { head: "Suggested", cls: "left wide", cell: (p) => date(p.suggested_on) },
+      { head: "Status", cls: "left", cell: (p) => PICK_STATUS[p.status] },
+      { head: "Return", cell: (p) => change(p.return) },
+      { head: "Tracker, same dates", cell: (p) => change(p.benchmark_return) },
+    ], record.picks),
+  ];
+}
+
 async function recordPage() {
-  const { live, backtest, forecast } = await api("/performance");
+  const { live, claude, claude_enabled: claudeOn, backtest, forecast } = await api("/performance");
   const { stats } = backtest;
-  const labels = { waiting: "New", open: "Running", closing: "Selling", closed: "Sold", missed: "Skipped, opened too high" };
   return [
     h("h1", {}, "Do the suggestions work?"),
     h("h2", {}, "Live suggestions"),
     h("p", { class: "muted" }, "Every suggestion is recorded on the day it's made and can't be changed afterwards. This is the evidence that matters most."),
-    live.judged > 0 && facts([
-      ["Suggestions bought", String(live.judged)],
-      [`Beat the ${status.benchmark}`, `${live.beat_benchmark} of ${live.judged}`],
-      ["Average return", change(live.average_return)],
-      [`${status.benchmark}, same dates`, change(live.average_benchmark)],
-    ], "figures"),
-    live.picks.length ? table([
-      { head: "Share", cell: shareLink },
-      { head: "Suggested", cls: "left wide", cell: (p) => date(p.suggested_on) },
-      { head: "Status", cls: "left", cell: (p) => labels[p.status] },
-      { head: "Return", cell: (p) => change(p.return) },
-      { head: "Tracker, same dates", cell: (p) => change(p.benchmark_return) },
-    ], live.picks) : h("p", { class: "panel" }, "No suggestions yet."),
-    h("h2", {}, "Test on past prices"),
+    (claudeOn || claude.picks.length > 0) && [h("h3", { class: "gap" }, "Claude's ideas"), liveRecord(claude)],
+    h("h3", { class: "gap" }, "Price-trend ideas"),
+    liveRecord(live),
+    h("h2", {}, "Price-trend ideas tested on past prices"),
+    claudeOn && h("p", { class: "muted" }, "Claude's ideas aren't tested this way, because Claude may already know what happened to these companies."),
     h("p", {}, verdict(stats, forecast)),
     stats.strategy && [
       h("div", { class: "panel" }, lineChart({

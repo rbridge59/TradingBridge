@@ -45,6 +45,8 @@ body {
 h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 .25rem; text-wrap: balance; }
 h2 { font-size: 1.15rem; margin: 2.25rem 0 .75rem; }
 h3 { font-size: 1.05rem; margin: 0; }
+h4 { font-size: .95rem; margin: .9rem 0 .25rem; }
+.gap { margin: 1.5rem 0 .75rem; }
 p { margin: 0 0 .75rem; max-width: 68ch; }
 a { color: inherit; }
 .muted { color: var(--muted); }
@@ -100,7 +102,10 @@ label { display: block; font-weight: 600; margin-bottom: .35rem; }
 .facts { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0; grid-column: 1 / -1; }
 .facts dt { color: var(--muted); font-size: .875rem; }
 .facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.idea details { grid-column: 1 / -1; }
+.idea details, .idea .full { grid-column: 1 / -1; }
+.idea .full { margin: 0; }
+.study ul { margin: 0; padding-left: 1.2rem; }
+.study p:first-child { margin-bottom: .25rem; }
 summary { cursor: pointer; color: var(--muted); padding: .25rem 0; }
 details ul { margin: .25rem 0 0; padding-left: 1.2rem; }
 

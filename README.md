@@ -34,7 +34,24 @@ With a free Apple ID, the app stops opening after seven days until you press Run
 
 Plain `http://` addresses work only on a home network or Tailscale. Anywhere else needs `https://`.
 
-## How it decides
+## Suggestions from Claude
+
+Claude can study companies' results and news and make its own suggestions, next to the ones from price trends. It is off until you give it an API key, because each review costs money.
+
+1. Create an account at [platform.claude.com](https://platform.claude.com), which is separate from a Claude subscription, and buy some credit.
+2. Set a monthly spending limit there, then create an API key.
+3. Put the key in `.env` as `ANTHROPIC_API_KEY` and run `docker compose up -d`.
+
+Once a week the server picks 20 shares: any of Claude's own ideas still running, then those with the best price trends. For each one Claude searches the web for the latest results and news, then answers buy, hold or avoid with a conviction from 1 to 5, its reasons, the risks and its sources. Shares it rates a buy with a conviction of 3 or more become ideas, at most ten at a time. They use the same maximum buying price and stop level as the others, and are also sold when a later review says avoid.
+
+- **Cost.** A rough estimate is $6 a week, and it hasn't been measured yet. The Today page adds up what each month has cost, from the prices in [`research.py`](tradingbridge/research.py). `TB_CLAUDE_MODEL=claude-sonnet-5-6` costs about half as much.
+- **It can't be tested on past prices.** Claude may already know what happened to these companies, so a test would flatter it. The track record of live suggestions is the only fair evidence, and it takes many months.
+- **It can be wrong.** It may misread a report or miss news. The app only lists sources that really appeared in Claude's search results, so check them.
+- The company names and price trends are sent to Anthropic. Your password, holdings and trades are not.
+
+It doesn't run with `TB_PROVIDER=demo`, whose prices are made up. The review rules are in [`reviews.py`](tradingbridge/reviews.py).
+
+## How the price-trend ideas are chosen
 
 1. **Forecast.** Each share is placed in order on six measures: 12-month, 6-month and 1-month return, how much the price swings, distance from its 200-day average, and closeness to its 12-month high. A ridge regression learns from past prices how those places related to the next 60 trading days, and forecasts how far each share will beat or lag the average share.
 2. **Buy** at the next day's opening price if the share is in the top 10%, its forecast is positive and it is above its 200-day average. Skip it if it opens more than a typical day's range above the last close. At most ten ideas run at once.
@@ -81,6 +98,8 @@ The market is one file, [`markets/uk.json`](tradingbridge/markets/uk.json): the 
 | `TB_PROVIDER` | `yahoo` | `yahoo` or `demo` |
 | `TB_MARKET` | `uk` | Market file to use |
 | `TB_COMMISSION` | `5` | Dealing fee per trade |
+| `ANTHROPIC_API_KEY` | none | Turns on suggestions from Claude |
+| `TB_CLAUDE_MODEL` | `claude-opus-5-6` | Claude model that studies the shares |
 | `TB_PORT` | `8080` | Port for Docker Compose |
 | `TB_DATA_DIR` | `data` | Where the database goes, when run without Docker |
 

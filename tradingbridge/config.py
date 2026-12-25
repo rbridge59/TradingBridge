@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -95,6 +95,8 @@ class Settings:
     data_dir: Path
     password: str
     auto_refresh: bool = True
+    claude_key: str = field(default="", repr=False)
+    claude_model: str = "claude-opus-5-6"
 
     @property
     def db_path(self) -> Path:
@@ -113,6 +115,8 @@ def load_settings() -> Settings:
         provider=os.environ.get("TB_PROVIDER", "yahoo"),
         data_dir=data_dir,
         password=os.environ.get("TB_PASSWORD") or _generated_password(data_dir),
+        claude_key=os.environ.get("ANTHROPIC_API_KEY", "").strip(),
+        claude_model=os.environ.get("TB_CLAUDE_MODEL") or Settings.claude_model,
     )
 
 
