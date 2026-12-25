@@ -120,7 +120,7 @@ details ul { margin: .25rem 0 0; padding-left: 1.2rem; }
 }
 .caution p { margin: 0 0 .35rem; }
 .check { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; align-items: start; }
-.check h2 { font-size: 1.05rem; margin: 0; }
+.check h2 { font-size: 1.15rem; margin: 0; }
 .check p { grid-column: 1 / -1; margin: 0; }
 .tag { font-size: .875rem; font-weight: 600; color: var(--muted); }
 .tag.ok { color: var(--up); }
