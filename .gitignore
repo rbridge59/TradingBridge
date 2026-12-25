@@ -6,3 +6,7 @@ __pycache__/
 *.egg-info/
 data/
 .env
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.DS_Store

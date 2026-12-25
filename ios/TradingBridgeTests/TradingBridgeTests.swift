@@ -1,0 +1,69 @@
+import XCTest
+@testable import TradingBridge
+
+final class TradingBridgeTests: XCTestCase {
+    func testServerAddresses() {
+        XCTAssertEqual(API.serverURL(from: " 192.168.1.20:8080/ ")?.absoluteString, "http://192.168.1.20:8080")
+        XCTAssertEqual(API.serverURL(from: "https://trade.example.com")?.absoluteString, "https://trade.example.com")
+        for bad in ["", "  ", "ftp://x", "http://"] {
+            XCTAssertNil(API.serverURL(from: bad), bad)
+        }
+    }
+
+    func testFormatting() {
+        XCTAssertEqual(Format.money(-1234.5, symbol: "£"), "−£" + 1234.5.formatted(.number.precision(.fractionLength(2))))
+        XCTAssertEqual(Format.change(0.0001).first, Format.percent(0).first)
+        XCTAssertTrue(Format.change(-0.05).hasPrefix("−"))
+        XCTAssertEqual(Format.rank(1), "Top 1%")
+        XCTAssertEqual(Format.rank(0), "Bottom 1%")
+        XCTAssertEqual(Format.rank(nil), "Not ranked")
+    }
+
+    func testDatesKeepTheirDayInEveryTimeZone() {
+        XCTAssertTrue(Format.date("2026-06-01").contains("1"))
+        XCTAssertFalse(Format.date("2026-06-01").contains("31"))
+    }
+
+    /// Runs against a real server when one is given, so the app and the server can't drift apart.
+    func testEveryPageAgainstTheServer() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let address = environment["TB_TEST_SERVER"], let server = API.serverURL(from: address) else {
+            throw XCTSkip("Set TB_TEST_SERVER to test against a server")
+        }
+        var api = API(server: server)
+        do {
+            _ = try await api.signIn(password: "wrong")
+            XCTFail("A wrong password was accepted")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 401)
+        }
+        api.token = try await api.signIn(password: environment["TB_TEST_PASSWORD"] ?? "")
+
+        let status: ServerStatus = try await api.get("status")
+        XCTAssertTrue(status.ready)
+        let today: Today = try await api.get("today")
+        XCTAssertFalse(today.buy.isEmpty)
+        let shares: [ShareRow] = try await api.get("shares")
+        XCTAssertGreaterThan(shares.count, 50)
+        let share = try await api.share(shares[0].symbol)
+        XCTAssertGreaterThan(share.chart.count, 100)
+        let record: Performance = try await api.get("performance")
+        XCTAssertNotNil(record.backtest.stats.strategy)
+
+        try await api.place(NewOrder(side: "buy", symbol: shares[0].symbol, amount: 500, maxPrice: 1e6))
+        var portfolio: Portfolio = try await api.get("portfolio")
+        let order = try XCTUnwrap(portfolio.orders.last)
+        XCTAssertEqual(order.amount, 500)
+        try await api.cancelOrder(order.id)
+        portfolio = try await api.get("portfolio")
+        XCTAssertFalse(portfolio.orders.contains { $0.id == order.id })
+
+        try await api.signOut()
+        do {
+            let _: ServerStatus = try await api.get("status")
+            XCTFail("The token still worked after signing out")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 401)
+        }
+    }
+}

@@ -21,6 +21,19 @@ Other devices on your home network can use `http://<your computer's address>:808
 
 Your data is in the `data` Docker volume. `docker compose down -v` deletes it.
 
+## iPhone and iPad app
+
+The app in [`ios`](ios) shows the same pages as the website and uses the same server and practice account. It needs a Mac with Xcode 16 or later, and iOS 17 or later on the phone.
+
+1. Open `ios/TradingBridge.xcodeproj` in Xcode.
+2. Select the TradingBridge project, then the TradingBridge target, and choose your Apple ID under **Signing & Capabilities → Team**. If Xcode says the bundle identifier is taken, change it to one of your own.
+3. Connect your phone, choose it at the top of the window and press Run. The first time, the phone asks you to turn on Developer Mode and to trust your developer certificate, both in Settings.
+4. Enter the server's address, such as `192.168.1.20:8080`, and your password.
+
+With a free Apple ID, the app stops opening after seven days until you press Run again. A paid developer account extends that to a year.
+
+Plain `http://` addresses work only on a home network or Tailscale. Anywhere else needs `https://`.
+
 ## How it decides
 
 1. **Forecast.** Each share is placed in order on six measures: 12-month, 6-month and 1-month return, how much the price swings, distance from its 200-day average, and closeness to its 12-month high. A ridge regression learns from past prices how those places related to the next 60 trading days, and forecasts how far each share will beat or lag the average share.
@@ -73,7 +86,7 @@ The market is one file, [`markets/uk.json`](tradingbridge/markets/uk.json): the 
 
 ## API
 
-The website uses a JSON API under `/api/v1`, and the iOS app will use the same one. `POST /api/v1/login` with `{"password": "…"}` returns a token to send as `Authorization: Bearer <token>`. The full description is at `/openapi.json`.
+The website and the iOS app use the same JSON API under `/api/v1`. `POST /api/v1/login` with `{"password": "…"}` returns a token to send as `Authorization: Bearer <token>`. The full description is at `/openapi.json`.
 
 ## Development
 

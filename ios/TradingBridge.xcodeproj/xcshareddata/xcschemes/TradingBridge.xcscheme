@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion = "2600" version = "1.7">
+   <BuildAction parallelizeBuildables = "YES" buildImplicitDependencies = "YES">
+      <BuildActionEntries>
+         <BuildActionEntry buildForTesting = "YES" buildForRunning = "YES" buildForProfiling = "YES" buildForArchiving = "YES" buildForAnalyzing = "YES"><BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "7BD6E0A00000000000000006" BuildableName = "TradingBridge.app" BlueprintName = "TradingBridge" ReferencedContainer = "container:TradingBridge.xcodeproj"></BuildableReference></BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv = "YES">
+      <Testables>
+         <TestableReference skipped = "NO"><BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "7BD6E0B00000000000000006" BuildableName = "TradingBridgeTests.xctest" BlueprintName = "TradingBridgeTests" ReferencedContainer = "container:TradingBridge.xcodeproj"></BuildableReference></TestableReference>
+         <TestableReference skipped = "NO"><BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "7BD6E0C00000000000000006" BuildableName = "TradingBridgeUITests.xctest" BlueprintName = "TradingBridgeUITests" ReferencedContainer = "container:TradingBridge.xcodeproj"></BuildableReference></TestableReference>
+      </Testables>
+   </TestAction>
+   <LaunchAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle = "0" useCustomWorkingDirectory = "NO" ignoresPersistentStateOnLaunch = "NO" debugDocumentVersioning = "YES" allowLocationSimulation = "YES">
+      <BuildableProductRunnable runnableDebuggingMode = "0"><BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "7BD6E0A00000000000000006" BuildableName = "TradingBridge.app" BlueprintName = "TradingBridge" ReferencedContainer = "container:TradingBridge.xcodeproj"></BuildableReference></BuildableProductRunnable>
+   </LaunchAction>
+   <ProfileAction buildConfiguration = "Release" shouldUseLaunchSchemeArgsEnv = "YES" useCustomWorkingDirectory = "NO" debugDocumentVersioning = "YES">
+      <BuildableProductRunnable runnableDebuggingMode = "0"><BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "7BD6E0A00000000000000006" BuildableName = "TradingBridge.app" BlueprintName = "TradingBridge" ReferencedContainer = "container:TradingBridge.xcodeproj"></BuildableReference></BuildableProductRunnable>
+   </ProfileAction>
+   <AnalyzeAction buildConfiguration = "Debug"></AnalyzeAction>
+   <ArchiveAction buildConfiguration = "Release" revealArchiveInOrganizer = "YES"></ArchiveAction>
+</Scheme>

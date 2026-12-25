@@ -1,0 +1,193 @@
+import Foundation
+
+// These match the server's JSON, with snake_case names converted by the decoder.
+// Dates stay as "yyyy-MM-dd" text: they are trading days, not moments in time.
+
+struct ServerStatus: Decodable, Equatable {
+    struct Costs: Decodable, Equatable {
+        let buyTax: Double
+        let slippage: Double
+        let commission: Double
+    }
+
+    let ready: Bool
+    let refreshing: Bool
+    let progress: Double
+    let error: String?
+    let demo: Bool
+    let pricesDate: String?
+    let currencySymbol: String
+    let benchmark: String
+    let nextTradeDate: String
+    let costs: Costs
+}
+
+struct Today: Decodable {
+    let pricesDate: String
+    let buy: [Idea]
+    let sell: [Holding]
+    let hold: [Holding]
+    let running: [Pick]
+    let pastHitRate: Double?
+}
+
+struct Idea: Decodable, Identifiable {
+    let symbol: String
+    let name: String
+    let sector: String
+    let price: Double?
+    let maxPrice: Double
+    let stopPrice: Double
+    let forecast: Double
+    let suggestedAmount: Double
+    let reasons: [String]
+    let held: Bool
+    let ordered: Bool
+    var id: String { symbol }
+}
+
+struct Holding: Decodable, Identifiable {
+    let symbol: String
+    let name: String
+    let shares: Double
+    let sharesFree: Double
+    let value: Double
+    let gain: Double
+    let gainPct: Double
+    let stopPrice: Double
+    let rank: Double?
+    let advice: String
+    let adviceReason: String
+    var id: String { symbol }
+}
+
+/// A suggestion the server made earlier, with its result so far.
+struct Pick: Decodable, Identifiable {
+    let symbol: String
+    let name: String
+    let suggestedOn: String
+    let status: String
+    let entryDate: String?
+    let `return`: Double?
+    let benchmarkReturn: Double?
+    let stopPrice: Double?
+    var id: String { symbol + suggestedOn }
+}
+
+struct ShareRow: Decodable, Identifiable {
+    let symbol: String
+    let name: String
+    let sector: String
+    let price: Double?
+    let forecast: Double?
+    let rank: Double?
+    var id: String { symbol }
+}
+
+struct ShareDetail: Decodable {
+    struct Point: Decodable {
+        let date: String
+        let price: Double
+
+        init(from decoder: Decoder) throws {
+            var pair = try decoder.unkeyedContainer()
+            date = try pair.decode(String.self)
+            price = try pair.decode(Double.self)
+        }
+    }
+
+    let symbol: String
+    let name: String
+    let sector: String
+    let price: Double?
+    let forecast: Double?
+    let rank: Double?
+    let reasons: [String]
+    let chart: [Point]
+}
+
+struct Portfolio: Decodable {
+    struct Curve: Decodable {
+        let dates: [String]
+        let account: [Double]
+        let benchmark: [Double]
+    }
+
+    let startedOn: String
+    let startingCash: Double
+    let cash: Double
+    let value: Double
+    let dividends: Double
+    let holdings: [Holding]
+    let orders: [Order]
+    let rejected: [Order]
+    let trades: [Trade]
+    let curve: Curve
+}
+
+struct Order: Decodable, Identifiable {
+    let id: Int
+    let symbol: String
+    let name: String
+    let side: String
+    let amount: Double?
+    let shares: Double?
+    let notBefore: String
+    let note: String
+}
+
+struct Trade: Decodable {
+    let name: String
+    let side: String
+    let date: String
+    let shares: Double
+    let price: Double
+    let cash: Double
+}
+
+struct Performance: Decodable {
+    struct Live: Decodable {
+        let picks: [Pick]
+        let judged: Int
+        let beatBenchmark: Int
+        let averageReturn: Double?
+        let averageBenchmark: Double?
+    }
+
+    struct Backtest: Decodable {
+        struct Stats: Decodable {
+            let totalReturn: Double
+            let yearlyReturn: Double
+            let worstFall: Double
+        }
+
+        struct AllStats: Decodable {
+            let strategy: Stats?
+            let benchmark: Stats?
+            let averageShare: Stats?
+        }
+
+        let dates: [String]
+        let strategy: [Double]
+        let benchmark: [Double]
+        let averageShare: [Double]
+        let stats: AllStats
+    }
+
+    struct Forecast: Decodable {
+        let pastPicks: Int
+        let hitRate: Double?
+    }
+
+    let live: Live
+    let backtest: Backtest
+    let forecast: Forecast
+}
+
+struct NewOrder: Encodable {
+    let side: String
+    let symbol: String
+    var amount: Double?
+    var shares: Double?
+    var maxPrice: Double?
+}
