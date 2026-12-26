@@ -125,6 +125,35 @@ struct ShareRow: Decodable, Identifiable {
     var id: String { symbol }
 }
 
+/// Shares that jumped at the opening or broke out on the latest day.
+struct Scan: Decodable {
+    struct Row: Decodable, Identifiable {
+        let symbol: String
+        let name: String
+        let gap: Double
+        let move: Double
+        let held: Bool
+        var id: String { symbol }
+    }
+
+    struct Past: Decodable, Identifiable {
+        let days: Int
+        let marketUpOnly: Bool
+        let count: Int
+        let `return`: Double
+        let averageShare: Double
+        let beatAverage: Double
+        var id: String { "\(days) \(marketUpOnly)" }
+    }
+
+    let pricesDate: String
+    let gapSize: Double
+    let breakoutGap: Double
+    let breakouts: [Row]
+    let gaps: [Row]
+    let past: [Past]
+}
+
 struct ShareDetail: Decodable {
     struct Point: Decodable {
         let date: String
@@ -146,6 +175,13 @@ struct ShareDetail: Decodable {
     let reasons: [String]
     let study: Study?
     let chart: [Point]
+    /// Missing on servers from before this was added.
+    let chartLink: String?
+
+    var chartPage: URL? {
+        guard let chartLink, let url = URL(string: chartLink), url.scheme == "https" else { return nil }
+        return url
+    }
 }
 
 struct Portfolio: Decodable {

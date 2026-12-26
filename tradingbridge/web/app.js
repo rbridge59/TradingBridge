@@ -368,6 +368,82 @@ async function habitsPage() {
   ];
 }
 
+const HOLDS = { 5: "1 week", 20: "1 month", 60: "3 months" };
+
+function scanTable(rows, empty) {
+  if (!rows.length) return h("p", { class: "panel" }, empty);
+  return table([
+    { head: "Share", cell: (r) => [shareLink(r), r.held && h("div", { class: "muted small" }, "You hold this")] },
+    { head: "Opened", cell: (r) => change(r.gap) },
+    { head: "Closed", cell: (r) => change(r.move) },
+    { head: "Last close", cls: "wide", cell: (r) => money(r.price) },
+    { head: "Ranking", cell: (r) => place(r.rank) },
+  ], rows);
+}
+
+function breakoutVerdict(past) {
+  const all = past.filter((r) => !r.market_up_only);
+  const ahead = all.filter((r) => r.return > r.average_share && r.beat_average > 0.5).length;
+  if (ahead === 0) return "On past prices, buying breakouts did no better than owning the average share, so treat this list as shares to read about and not as shares to buy.";
+  if (ahead < all.length) return "On past prices, buying breakouts beat the average share over some lengths of time and not others. That is weak evidence.";
+  return "On past prices, buying breakouts beat the average share. That may not repeat, so watch how it does from here.";
+}
+
+const pastBreakouts = (rows) => table([
+  { head: "Sold after", cell: (r) => [HOLDS[r.days], h("div", { class: "muted small" }, `${count(r.count)} breakouts`)] },
+  { head: "Average return", cell: (r) => change(r.return, signed(r.return, 2)) },
+  { head: "Average share", cell: (r) => change(r.average_share, signed(r.average_share, 2)) },
+  { head: "Beat the average share", cell: (r) => percent(r.beat_average, 0) },
+], rows);
+
+function alertsSection({ enabled, error }) {
+  if (!enabled) return h("p", { class: "muted" }, "Off. New ideas, selling advice and jumps in shares you hold can be sent to your phone through Telegram. The README explains how to set it up.");
+  const done = h("span", { class: "muted", role: "status" });
+  const button = h("button", { type: "button", class: "second" }, "Send a test message");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    done.textContent = "";
+    try {
+      await api("/alerts/test", { method: "POST" });
+      done.textContent = "Sent. Check Telegram.";
+    } catch (exc) {
+      if (exc.code === 401) return showLogin();
+      done.textContent = exc.message;
+    }
+    button.disabled = false;
+  });
+  return [
+    h("p", { class: "muted" }, "On. You get a Telegram message when something is new, and nothing on quiet days."),
+    error && h("p", { class: "caution" }, `The last alert wasn't sent. ${error}`),
+    h("div", { class: "row" }, button, done),
+  ];
+}
+
+async function scanPage() {
+  const d = await api("/scan");
+  return [
+    h("h1", {}, "Jumps and breakouts"),
+    h("p", { class: "muted" }, `Unusual moves on ${date(d.prices_date)}, when the ${status.benchmark} ${d.market_up ? "rose" : "didn't rise"}. These are not suggestions to buy.`),
+    h("h2", {}, "Breakouts"),
+    h("p", { class: "muted" }, `Opened at least ${percent(d.breakout_gap, 0)} up, closed above the day before's highest price, and were already above their 200-day average.`),
+    scanTable(d.breakouts, "No breakouts that day."),
+    h("h2", {}, "Jumps at the opening"),
+    h("p", { class: "muted" }, `Opened at least ${percent(d.gap_size, 0)} away from the last close, up or down. There is usually news behind a move like that, so look it up. Now and then it is only a fault in the free price data.`),
+    scanTable(d.gaps, "No share jumped that much."),
+    d.past.length > 0 && [
+      h("h2", {}, "Do breakouts keep going?"),
+      h("p", {}, breakoutVerdict(d.past)),
+      h("p", { class: "muted" }, "Every past breakout, bought at the next day's opening price. Tax and the spread are taken off, but not dealing fees. “Average share” is what all the shares did over the same days, with no costs."),
+      pastBreakouts(d.past.filter((r) => !r.market_up_only)),
+      h("h3", { class: "gap" }, `Only on days the ${status.benchmark} rose`),
+      h("p", { class: "muted" }, "Many traders only buy breakouts when the whole market is rising. This checks whether that helps."),
+      pastBreakouts(d.past.filter((r) => r.market_up_only)),
+    ],
+    h("h2", {}, "Alerts on your phone"),
+    alertsSection(d.alerts),
+  ];
+}
+
 async function sharesPage() {
   const rows = await api("/shares");
   const columns = [
@@ -387,6 +463,7 @@ async function sharesPage() {
   return [
     h("h1", {}, "All shares, best forecast first"),
     h("p", { class: "muted" }, "The forecast is how far each share is expected to beat or lag the average share over the next three months."),
+    h("p", {}, h("a", { href: "#scan" }, "See the latest jumps and breakouts")),
     h("div", { class: "search" }, h("label", { for: "find" }, "Find a share"), h("input", { id: "find", type: "search", oninput: filter })),
     list,
   ];
@@ -402,6 +479,7 @@ async function sharePage(symbol) {
       dates: d.chart.map((c) => c[0]), series: [{ name: "Price", values: d.chart.map((c) => c[1]) }],
       format: (v) => money(v), label: `${d.name} closing price over two years`,
     })),
+    d.chart_link && h("p", { class: "gap" }, h("a", { href: d.chart_link, target: "_blank", rel: "noopener noreferrer" }, "See live charts and news on TradingView")),
     d.study && [
       h("h2", {}, "Claude's view"),
       h("div", { class: "panel study" },
@@ -502,7 +580,7 @@ async function recordPage() {
 
 // ---- Page switching -------------------------------------------------------------------
 
-const pages = { today: todayPage, portfolio: portfolioPage, habits: habitsPage, shares: sharesPage, share: sharePage, record: recordPage };
+const pages = { today: todayPage, portfolio: portfolioPage, habits: habitsPage, shares: sharesPage, scan: scanPage, share: sharePage, record: recordPage };
 
 function act(fn) {
   return async (event) => {
@@ -556,7 +634,7 @@ async function draw() {
   const [name, arg] = location.hash.slice(1).split("/");
   const page = pages[name] ? name : "today";
   for (const link of header.querySelectorAll("nav a")) {
-    const on = link.hash === `#${{ share: "shares", habits: "portfolio" }[page] ?? page}`;
+    const on = link.hash === `#${{ share: "shares", scan: "shares", habits: "portfolio" }[page] ?? page}`;
     if (on) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
   const content = status.ready

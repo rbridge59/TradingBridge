@@ -11,6 +11,8 @@ services:
       TB_COMMISSION: ${TB_COMMISSION:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       TB_CLAUDE_MODEL: ${TB_CLAUDE_MODEL:-}
+      TB_TELEGRAM_TOKEN: ${TB_TELEGRAM_TOKEN:-}
+      TB_TELEGRAM_CHAT: ${TB_TELEGRAM_CHAT:-}
     volumes:
       - data:/data
 

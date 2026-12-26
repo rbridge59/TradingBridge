@@ -8,6 +8,9 @@ struct SharesView: View {
         NavigationStack {
             Page(title: "All shares", path: "shares") { (shares: [ShareRow]) in
                 Section {
+                    NavigationLink("Jumps and breakouts") { ScanView() }
+                }
+                Section {
                     ForEach(shares.filter(matches)) { share in
                         NavigationLink(value: share.symbol) {
                             LabeledContent {
@@ -65,6 +68,9 @@ struct ShareView: View {
                     label: "\(share.name) closing price over two years",
                     format: { Format.money($0, symbol: currency) }
                 )
+                if let page = share.chartPage {
+                    Link(destination: page) { Label("Live charts and news on TradingView", systemImage: "safari") }
+                }
             }
             if let study = share.study { StudySection(study: study) }
             Section("Behind the ranking") {

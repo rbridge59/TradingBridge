@@ -27,7 +27,7 @@ def test_every_private_route_needs_signing_in(client):
             url = path.replace("{symbol}", "BARC.L").replace("{order_id}", "1")
             assert client.request(method, url, json={}).status_code == 401, (method, path)
             checked += 1
-    assert checked == 13
+    assert checked == 15
 
 
 def test_wrong_passwords_are_limited(client):
@@ -45,7 +45,7 @@ def test_before_and_after_prices_load(signed_in, service):
     assert signed_in.get("/api/v1/status").json()["ready"] is False
     assert signed_in.get("/api/v1/today").status_code == 503
     service.refresh()
-    for path in ("today", "shares", "portfolio", "habits", "performance", "shares/BARC.L"):
+    for path in ("today", "shares", "portfolio", "habits", "performance", "scan", "shares/BARC.L"):
         assert signed_in.get(f"/api/v1/{path}").status_code == 200, path
     assert signed_in.get("/api/v1/shares/NOPE").status_code == 404
 

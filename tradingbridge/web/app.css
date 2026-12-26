@@ -176,6 +176,7 @@ dialog {
 }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 .row { display: flex; gap: .75rem; margin-top: 1.25rem; }
+.row [role="status"] { align-self: center; }
 .error { color: var(--down); margin: .75rem 0 0; }
 .login { max-width: 360px; margin: 14vh auto 0; }
 .login .brand { padding: 0 0 1.25rem; }

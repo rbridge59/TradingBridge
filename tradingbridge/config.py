@@ -38,9 +38,19 @@ class Market:
     tz: ZoneInfo
     open_time: time
     data_ready_time: time
+    chart_url: str  # with {ticker} to fill in; empty if there is no chart site
     benchmark: Share
     costs: Costs
     shares: tuple[Share, ...]
+
+    def chart_link(self, symbol: str) -> str | None:
+        """The share's page on TradingView, which writes London's short tickers with a dot."""
+        if not self.chart_url:
+            return None
+        ticker = symbol.rsplit(".", 1)[0].replace("-", ".")
+        if self.id == "uk" and len(ticker) <= 2:
+            ticker += "."
+        return self.chart_url.format(ticker=ticker)
 
     def last_complete_day(self, now: datetime) -> date:
         """The latest weekday whose closing prices should be published by `now`."""
@@ -82,6 +92,7 @@ def load_market(market_id: str, commission: float | None = None) -> Market:
         tz=ZoneInfo(raw["timezone"]),
         open_time=time.fromisoformat(raw["open_time"]),
         data_ready_time=time.fromisoformat(raw["data_ready_time"]),
+        chart_url=raw.get("chart_url", ""),
         benchmark=Share(raw["benchmark"]["symbol"], raw["benchmark"]["name"], "Benchmark"),
         costs=Costs(**costs),
         shares=tuple(Share(**s) for s in raw["shares"]),
@@ -97,6 +108,8 @@ class Settings:
     auto_refresh: bool = True
     claude_key: str = field(default="", repr=False)
     claude_model: str = "claude-opus-5-6"
+    telegram_token: str = field(default="", repr=False)
+    telegram_chat: str = ""
 
     @property
     def db_path(self) -> Path:
@@ -117,6 +130,8 @@ def load_settings() -> Settings:
         password=os.environ.get("TB_PASSWORD") or _generated_password(data_dir),
         claude_key=os.environ.get("ANTHROPIC_API_KEY", "").strip(),
         claude_model=os.environ.get("TB_CLAUDE_MODEL") or Settings.claude_model,
+        telegram_token=os.environ.get("TB_TELEGRAM_TOKEN", "").strip(),
+        telegram_chat=os.environ.get("TB_TELEGRAM_CHAT", "").strip(),
     )
 
 
