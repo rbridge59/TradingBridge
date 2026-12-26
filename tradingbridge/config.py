@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -42,6 +42,7 @@ class Market:
     benchmark: Share
     costs: Costs
     shares: tuple[Share, ...]
+    emerging: Market | None = None  # smaller companies, with their own tracker fund and costs
 
     def chart_link(self, symbol: str) -> str | None:
         """The share's page on TradingView, which writes London's short tickers with a dot."""
@@ -82,7 +83,7 @@ def load_market(market_id: str, commission: float | None = None) -> Market:
     costs = raw["costs"]
     if commission is not None:
         costs["commission"] = commission
-    return Market(
+    market = Market(
         id=raw["id"],
         name=raw["name"],
         members_as_of=raw["members_as_of"],
@@ -97,6 +98,17 @@ def load_market(market_id: str, commission: float | None = None) -> Market:
         costs=Costs(**costs),
         shares=tuple(Share(**s) for s in raw["shares"]),
     )
+    if smaller := raw.get("emerging"):
+        emerging = replace(
+            market,
+            name=smaller["name"],
+            members_as_of=smaller["members_as_of"],
+            benchmark=Share(**smaller["benchmark"], sector="Benchmark"),
+            costs=replace(market.costs, slippage=smaller["slippage"]),
+            shares=tuple(Share(**s) for s in smaller["shares"]),
+        )
+        market = replace(market, emerging=emerging)
+    return market
 
 
 @dataclass(frozen=True)

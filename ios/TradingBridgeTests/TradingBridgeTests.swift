@@ -38,7 +38,9 @@ final class TradingBridgeTests: XCTestCase {
     /// Servers from before Claude's suggestions don't send them.
     func testTodayFromAnOlderServer() throws {
         let json = #"{"prices_date":"2026-12-24","buy":[],"sell":[],"hold":[],"running":[],"past_hit_rate":0.49}"#
-        XCTAssertNil(try API.decoder.decode(Today.self, from: Data(json.utf8)).claude)
+        let today = try API.decoder.decode(Today.self, from: Data(json.utf8))
+        XCTAssertNil(today.claude)
+        XCTAssertNil(today.emerging)
     }
 
     /// Runs against a real server when one is given, so the app and the server can't drift apart.
@@ -72,9 +74,14 @@ final class TradingBridgeTests: XCTestCase {
         XCTAssertEqual(share.chartPage?.host(), "www.tradingview.com")
         let scan: Scan = try await api.get("scan")
         XCTAssertEqual(scan.past.count, 6)
+        let emerging: EmergingList = try await api.get("emerging")
+        XCTAssertEqual(emerging.shares.count, emerging.growing)
+        let grower = try await api.share(try XCTUnwrap(today.emerging?.buy.first).symbol)
+        XCTAssertGreaterThan(try XCTUnwrap(grower.slippage), status.costs.slippage)
         let record: Performance = try await api.get("performance")
         XCTAssertNotNil(record.backtest.stats.strategy)
         XCTAssertEqual(record.claude?.picks.isEmpty, false)
+        XCTAssertNotNil(record.emerging?.backtest.stats.strategy)
 
         try await api.place(NewOrder(side: "buy", symbol: shares[0].symbol, amount: 500, maxPrice: 1e6))
         var portfolio: Portfolio = try await api.get("portfolio")

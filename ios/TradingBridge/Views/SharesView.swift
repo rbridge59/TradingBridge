@@ -8,6 +8,7 @@ struct SharesView: View {
         NavigationStack {
             Page(title: "All shares", path: "shares") { (shares: [ShareRow]) in
                 Section {
+                    NavigationLink("Emerging shares") { EmergingView() }
                     NavigationLink("Jumps and breakouts") { ScanView() }
                 }
                 Section {

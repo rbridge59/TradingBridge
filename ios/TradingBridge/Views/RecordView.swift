@@ -12,16 +12,20 @@ struct RecordView: View {
                     live(claude, title: "Live: Claude's ideas")
                 }
                 live(record.live, title: "Live: price-trend ideas")
+                if let emerging = record.emerging {
+                    live(emerging.live, title: "Live: emerging share ideas", benchmark: emerging.benchmark)
+                }
                 test(record.backtest, record.forecast)
+                if let emerging = record.emerging { emergingTest(emerging) }
             }
             .navigationDestination(for: String.self) { ShareView(symbol: $0) }
         }
     }
 
-    private func live(_ live: Performance.Live, title: String) -> some View {
+    private func live(_ live: Performance.Live, title: String, benchmark: String? = nil) -> some View {
         Section {
             if live.judged > 0 {
-                LabeledContent("Beat the \(benchmark)", value: "\(live.beatBenchmark) of \(live.judged)")
+                LabeledContent("Beat the \(benchmark ?? self.benchmark)", value: "\(live.beatBenchmark) of \(live.judged)")
                 LabeledContent("Average return") { ChangeText(value: live.averageReturn) }
                 LabeledContent("Tracker, same dates") { ChangeText(value: live.averageBenchmark) }
             }
@@ -48,19 +52,7 @@ struct RecordView: View {
     private func test(_ test: Performance.Backtest, _ forecast: Performance.Forecast) -> some View {
         Section {
             Text(Self.verdict(test.stats, forecast))
-            LineChart(
-                dates: test.dates,
-                series: [
-                    .init(name: "Following every suggestion", values: test.strategy),
-                    .init(name: benchmark, values: test.benchmark),
-                    .init(name: "A little of every share", values: test.averageShare),
-                ],
-                label: "Growth of the suggestions compared with the market",
-                format: { Format.change($0 - 1, digits: 0) }
-            )
-            stats("Following every suggestion", test.stats.strategy)
-            stats(benchmark, test.stats.benchmark)
-            stats("A little of every share", test.stats.averageShare)
+            growth(test, benchmark: benchmark)
         } header: {
             Text("Price-trend ideas tested on past prices")
         } footer: {
@@ -71,7 +63,42 @@ struct RecordView: View {
     }
 
     @ViewBuilder
-    private func stats(_ name: String, _ stats: Performance.Backtest.Stats?) -> some View {
+    private func growth(_ test: Performance.Backtest, benchmark: String) -> some View {
+        LineChart(
+            dates: test.dates,
+            series: [
+                .init(name: "Following every suggestion", values: test.strategy),
+                .init(name: benchmark, values: test.benchmark),
+                .init(name: "A little of every share", values: test.averageShare),
+            ],
+            label: "Growth of the suggestions compared with the market",
+            format: { Format.change($0 - 1, digits: 0) }
+        )
+        stats("Following every suggestion", test.stats.strategy)
+        stats(benchmark, test.stats.benchmark)
+        stats("A little of every share", test.stats.averageShare)
+    }
+
+    private func emergingTest(_ emerging: Performance.Emerging) -> some View {
+        let test = emerging.backtest
+        return Section {
+            if test.stats.strategy == nil {
+                Text("There isn't enough history yet to test these.")
+            } else {
+                growth(test, benchmark: emerging.benchmark)
+            }
+        } header: {
+            Text("Emerging share ideas tested on past prices")
+        } footer: {
+            Text("Weak evidence: there are only four years of sales figures, so the test is short. "
+                + "\(Format.percent(test.beatBenchmark, digits: 0)) of \(test.trades.formatted()) finished trades beat "
+                + "the tracker, so the result rests on a few big winners. Companies that failed or shrank "
+                + "are missing from today's list.")
+        }
+    }
+
+    @ViewBuilder
+    private func stats(_ name: String, _ stats: TestStats?) -> some View {
         if let stats {
             LabeledContent {
                 Text("\(Format.change(stats.yearlyReturn)) a year").monospacedDigit()
