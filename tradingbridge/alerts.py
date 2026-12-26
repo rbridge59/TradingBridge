@@ -135,6 +135,7 @@ class Alerts:
         for heading, ideas in (
             ("Claude's new ideas", today["claude"]["buy"]),
             ("New ideas from price trends", today["buy"]),
+            ("New emerging share ideas", (today["emerging"] or {"buy": []})["buy"]),
         ):
             for b in ideas:
                 key = f"buy:{heading}:{b['symbol']}:{b['suggested_on']}"

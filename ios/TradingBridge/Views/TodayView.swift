@@ -28,6 +28,7 @@ struct TodayView: View {
                 } footer: {
                     Text(evidence(today))
                 }
+                if let emerging = today.emerging { emergingSections(emerging) }
                 if !today.hold.isEmpty {
                     Section("Keep") {
                         ForEach(today.hold) { HoldingRow(holding: $0, ticket: $ticket) }
@@ -61,6 +62,26 @@ struct TodayView: View {
         if !claude.running.isEmpty {
             Section("Claude's earlier ideas still running") {
                 ForEach(claude.running) { runningRow($0) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func emergingSections(_ emerging: EmergingIdeas) -> some View {
+        Section {
+            if emerging.buy.isEmpty { Text("No new emerging shares to buy today.") }
+            ForEach(emerging.buy) { idea in ideaRow(idea) }
+            NavigationLink("All \(emerging.growing) fast-growing companies") { EmergingView() }
+        } header: {
+            Text("Buy: emerging shares")
+        } footer: {
+            Text("Smaller UK companies whose sales are growing by \(Format.percent(emerging.growthNeeded, digits: 0)) "
+                + "a year or more, with the best price trends. Smaller shares swing more and cost more to trade. "
+                + EmergingView.evidence(emerging.past, since: emerging.testedFrom, benchmark: emerging.benchmark))
+        }
+        if !emerging.running.isEmpty {
+            Section("Earlier emerging share ideas still running") {
+                ForEach(emerging.running) { runningRow($0) }
             }
         }
     }

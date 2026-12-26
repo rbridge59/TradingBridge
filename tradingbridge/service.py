@@ -7,14 +7,24 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 
 from . import habits, practice
 from .alerts import Alerts, Sender, make_sender
-from .config import Settings, Share
-from .db import Database, get_setting, load_bars, load_splits, save_history, set_setting
+from .config import Costs, Market, Settings, Share
+from .db import (
+    Database,
+    get_setting,
+    load_bars,
+    load_sales,
+    load_splits,
+    save_history,
+    save_sales,
+    set_setting,
+)
+from .emerging import GROWTH, YEARS, Emerging, Growth, build_emerging
 from .panel import Panel, build_panel
 from .practice import OrderError, Splits, split_factor
 from .providers import Provider, ProviderError, make_provider
@@ -45,12 +55,18 @@ log = logging.getLogger("tradingbridge")
 RETRY_AFTER = timedelta(minutes=30)
 MIN_FINISHED = 30  # finished suggestions before a live record is worth judging at all
 CHECK_EVERY = 60  # seconds between checks for new prices
+SALES_EVERY = timedelta(days=7)  # yearly results don't come out often
 
 EXIT_TEXT = {
     "stop": "The price closed at or below its stop level.",
     "rank": f"It dropped out of the top {round((1 - EXIT_RANK) * 100)}% in the rankings.",
     "view": "Claude studied it again and now expects it to lag.",
+    "growth": "Its sales are no longer growing fast, or its latest yearly results are overdue.",
 }
+
+
+class NotAvailable(Exception):
+    """This market file has no list of smaller companies."""
 
 
 class NotReady(Exception):
@@ -67,6 +83,23 @@ class Snapshot:
     backtest: Backtest
     signals: Signals
     breakout_test: list[dict]
+    emerging: Emerging | None
+
+    def is_emerging(self, j: int) -> bool:
+        return self.emerging is not None and bool(self.emerging.panel.member[j])
+
+    def ranking(self, j: int) -> Forecasts:
+        """The forecasts for the list that share j is in."""
+        return self.emerging.everyone if self.is_emerging(j) else self.forecasts
+
+    def exit_reason(self, j: int, entry_t: int, stop_pct: float) -> str | None:
+        """Why a share bought on day entry_t should be sold now, if it should."""
+        rules = self.emerging.picks if self.is_emerging(j) else self.forecasts
+        last = len(self.panel.dates) - 1
+        reason = exit_reason(self.panel, rules, j, entry_t, stop_pct, last)
+        if reason == "rank" and self.is_emerging(j) and not self.emerging.growing[last, j]:
+            return "growth"
+        return reason
 
 
 def number(value: float | None, digits: int = 4) -> float | None:
@@ -87,7 +120,11 @@ class Service:
         self.provider = provider or make_provider(settings.provider, settings.market)
         self.clock = clock
         self.db = Database(settings.db_path)
-        self.shares = {s.symbol: s for s in self.market.shares}
+        smaller = self.market.emerging
+        self.shares = {
+            s.symbol: s for s in (*(smaller.shares if smaller else ()), *self.market.shares)
+        }
+        self._smaller = {s.symbol for s in smaller.shares} if smaller else set()
         self.snapshot: Snapshot | None = None
         self.refreshing = False
         self.progress = 0.0
@@ -158,6 +195,8 @@ class Service:
         self._last_attempt = self.clock()
         until = self.market.last_complete_day(self._last_attempt)
         symbols = [self.market.benchmark.symbol, *self.shares]
+        if self.market.emerging:
+            symbols.append(self.market.emerging.benchmark.symbol)
         with self.db.connect() as conn:
             symbols += sorted(self._former_symbols(conn))
         failed = []
@@ -183,12 +222,44 @@ class Service:
             problem = "The price source isn't responding properly. Trying again in 30 minutes."
         elif failed:
             problem = f"No new prices for: {', '.join(failed)}."
+        if len(failed) <= len(symbols) / 4:
+            self._refresh_sales()
         self.rebuild()
         if self.snapshot and (not failed or len(failed) <= len(symbols) / 4):
             if self.market.benchmark.symbol not in failed:
                 with self.db.connect() as conn:
                     set_setting(conn, "refreshed_for", until.isoformat())
         self.last_error = problem
+
+    def _refresh_sales(self) -> None:
+        """Once a week, look for new yearly sales. The saved figures stay in use if it fails."""
+        today = self.clock().date()
+        with self.db.connect() as conn:
+            checked = get_setting(conn, "sales_checked")
+        if not self._smaller or (checked and today < date.fromisoformat(checked) + SALES_EVERY):
+            return
+        failed = 0
+        for symbol in sorted(self._smaller):
+            if self._stop.is_set():
+                return
+            try:
+                years = self.provider.fetch_sales(symbol)
+            except ProviderError as exc:
+                log.warning("No sales figures for %s", exc)
+                failed += 1
+                if failed == 8:
+                    return  # the source is down: try again at the next refresh
+                continue
+            with self.db.connect() as conn:
+                save_sales(conn, symbol, years)
+        with self.db.connect() as conn:
+            set_setting(conn, "sales_checked", today.isoformat())
+
+    def costs_of(self, symbol: str) -> Costs:
+        return self._market_of(symbol).costs
+
+    def _market_of(self, symbol: str) -> Market:
+        return self.market.emerging if symbol in self._smaller else self.market
 
     def _former_symbols(self, conn: sqlite3.Connection) -> set[str]:
         """Shares no longer in the market file that are still held, on order or tracked."""
@@ -201,7 +272,7 @@ class Service:
     def rebuild(self) -> None:
         """Recalculate everything from the saved prices."""
         with self.db.connect() as conn:
-            bars, splits = load_bars(conn), load_splits(conn)
+            bars, splits, sales = load_bars(conn), load_splits(conn), load_sales(conn)
         panel = build_panel(self.market, bars)
         if panel is None:
             return
@@ -209,18 +280,20 @@ class Service:
         backtest = run_backtest(panel, forecasts, self.market.costs)
         signals = find_signals(panel, forecasts)
         breakout_test = past_breakouts(panel, signals, self.market.costs)
-        snapshot = Snapshot(panel, splits, forecasts, backtest, signals, breakout_test)
+        smaller = self.market.emerging
+        emerging = build_emerging(smaller, panel, bars, sales) if smaller else None
+        snapshot = Snapshot(panel, splits, forecasts, backtest, signals, breakout_test, emerging)
         with self.write_lock:
             with self.db.connect() as conn:
                 practice.ensure_account(conn, panel.dates[-1])
-                practice.fill_orders(conn, panel, splits, self.market.costs)
+                practice.fill_orders(conn, panel, splits, self.costs_of)
                 self._update_suggestions(conn, snapshot)
             self.snapshot = snapshot
 
     # ---- Suggestions ---------------------------------------------------------------------
 
     def _update_suggestions(self, conn: sqlite3.Connection, snap: Snapshot) -> None:
-        panel, forecasts = snap.panel, snap.forecasts
+        panel = snap.panel
         last = len(panel.dates) - 1
         rows = conn.execute("SELECT * FROM suggestions WHERE status NOT IN ('closed', 'missed')")
         for row in rows.fetchall():
@@ -243,7 +316,7 @@ class Service:
                     values.update(status="closed", exit_date=panel.dates[t])
             if values["status"] == "open":
                 entry_t = panel.row_from(values["entry_date"])
-                reason = exit_reason(panel, forecasts, j, entry_t, row["stop_pct"], last)
+                reason = snap.exit_reason(j, entry_t, row["stop_pct"])
                 if reason == "rank" and row["source"] == "claude":
                     reason = None  # Claude's ideas end on its own view, not the ranking
                 if reason:
@@ -257,18 +330,33 @@ class Service:
                 values,
             )
 
+        self._suggest(conn, panel, snap.forecasts, "prices", "suggested_for")
+        if snap.emerging:
+            picks = snap.emerging.picks
+            self._suggest(conn, snap.emerging.panel, picks, "emerging", "emerging_suggested_for")
+
+    def _suggest(
+        self,
+        conn: sqlite3.Connection,
+        panel: Panel,
+        forecasts: Forecasts,
+        source: str,
+        setting: str,
+    ) -> None:
+        """Save today's new ideas from one list, once."""
+        last = len(panel.dates) - 1
         today = panel.dates[last]
-        if get_setting(conn, "suggested_for") == today:
+        if get_setting(conn, setting) == today:
             return
         recent = panel.dates[max(0, last - COOL_OFF)]
-        busy = self.busy_symbols(conn, "prices", recent)
+        busy = self.busy_symbols(conn, source, recent)
         excluded = {panel.index[symbol] for symbol in busy if symbol in panel.index}
         slots = MAX_IDEAS - sum(1 for status in busy.values() if status in ("waiting", "open"))
         for j in pick_entries(panel, forecasts, last, excluded, slots):
             conn.execute(
                 "INSERT INTO suggestions"
-                " (symbol, signal_date, signal_close, max_price, stop_pct, forecast)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
+                " (symbol, signal_date, signal_close, max_price, stop_pct, forecast, source)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     panel.symbols[j],
                     today,
@@ -276,9 +364,10 @@ class Service:
                     max_buy_price(panel, j, last),
                     stop_distance(panel, j, last),
                     float(forecasts.forecast[last, j]),
+                    source,
                 ),
             )
-        set_setting(conn, "suggested_for", today)
+        set_setting(conn, setting, today)
 
     def busy_symbols(self, conn: sqlite3.Connection, source: str, since: str) -> dict[str, str]:
         """Status of each share this method is already following, or sold after `since`."""
@@ -292,10 +381,12 @@ class Service:
 
     def _reasons(self, snap: Snapshot, j: int) -> list[str]:
         """The main facts behind a share's ranking, in plain words."""
-        values = snap.forecasts.features[-1, j]
-        ranks = snap.forecasts.feature_ranks[-1, j]
+        values = snap.ranking(j).features[-1, j]
+        ranks = snap.ranking(j).feature_ranks[-1, j]
+        growth = snap.emerging.growth.get(snap.panel.symbols[j]) if snap.is_emerging(j) else None
+        sales = [sales_text(growth)] if growth else []
         if np.isnan(values).any():
-            return ["It doesn't have a year of prices yet, so it isn't ranked."]
+            return [*sales, "It doesn't have a year of prices yet, so it isn't ranked."]
         value = dict(zip(FEATURES, values, strict=True))
         rank = dict(zip(FEATURES, ranks, strict=True))
 
@@ -306,6 +397,7 @@ class Service:
         swing = "calmer" if rank["volatility"] < 0.5 else "jumpier"
         swing_share = max(rank["volatility"], 1 - rank["volatility"])
         return [
+            *sales,
             f"{move(value['momentum_12m'])} over the year to last month, "
             f"better than {rank['momentum_12m']:.0%} of the list.",
             f"{move(value['momentum_6m'])} over six months, "
@@ -380,7 +472,7 @@ class Service:
         free = max(0.0, account.cash - spoken_for)
         slot = min(account.equity[-1] / MAX_IDEAS, free)
 
-        buys: dict[str, list[dict]] = {"prices": [], "claude": []}
+        buys: dict[str, list[dict]] = {"prices": [], "claude": [], "emerging": []}
         for row in waiting:
             j = panel.index.get(row["symbol"])
             if j is None:
@@ -401,13 +493,15 @@ class Service:
                     "held": row["symbol"] in account.positions,
                     "ordered": ("buy", row["symbol"]) in ordered,
                     "study": studies.get(row["study_id"]),
+                    "slippage": self.costs_of(row["symbol"]).slippage,
                 }
             )
         buys["claude"].sort(key=lambda b: -b["study"]["conviction"])
-        followed: dict[str, list[dict]] = {"prices": [], "claude": []}
+        followed: dict[str, list[dict]] = {"prices": [], "claude": [], "emerging": []}
         for row in running:
             if row["symbol"] in panel.index:
                 followed[row["source"]].append(self._running(snap, row))
+        smaller = self._emerging_summary(snap)
         return {
             "prices_date": panel.dates[-1],
             "horizon_days": HORIZON,
@@ -415,11 +509,67 @@ class Service:
             "buy": buys["prices"],
             "running": followed["prices"],
             "claude": {**claude, "buy": buys["claude"], "running": followed["claude"]},
+            "emerging": smaller
+            and {
+                **smaller,
+                "buy": buys["emerging"],
+                "running": followed["emerging"],
+            },
             "sell": [h for h in holdings if h["advice"] == "sell"],
             "hold": [h for h in holdings if h["advice"] == "hold"],
             "past_picks": snap.forecasts.top_picks,
             "past_hit_rate": number(snap.forecasts.top_beat_average),
         }
+
+    def _emerging_summary(self, snap: Snapshot) -> dict | None:
+        """How many smaller companies are growing fast, and how the method did in the past."""
+        if snap.emerging is None:
+            return None
+        test = snap.emerging.backtest
+        stats = {
+            name: curve_stats(getattr(test, name))
+            for name in ("strategy", "benchmark", "average_share")
+        }
+        return {
+            "companies": int(snap.emerging.panel.member.sum()),
+            "growing": int(snap.emerging.growing[-1].sum()),
+            "growth_needed": GROWTH,
+            "growth_years": YEARS,
+            "benchmark": snap.emerging.market.benchmark.name,
+            "slippage": snap.emerging.market.costs.slippage,
+            "past_picks": snap.emerging.picks.top_picks,
+            "past_hit_rate": number(snap.emerging.picks.top_beat_average),
+            "tested_from": test.dates[0] if test.dates else None,
+            "past": stats if stats["strategy"] else None,
+        }
+
+    def emerging(self) -> dict:
+        """Every smaller company growing fast enough, best ranked first."""
+        snap = self._ready()
+        found = snap.emerging
+        if found is None:
+            raise NotAvailable
+        last = len(snap.panel.dates) - 1
+        rows = []
+        for symbol, growth in found.growth.items():
+            j = found.panel.index.get(symbol)
+            if j is None or not found.growing[last, j]:
+                continue
+            rows.append(
+                {
+                    **self.share_info(symbol),
+                    "price": number(found.panel.close[last, j]),
+                    "sales_growth": number(growth.average),
+                    "latest_growth": number(growth.latest),
+                    "growth_years": growth.years,
+                    "year_end": growth.year_end,
+                    "year_return": number(found.everyone.features[last, j, 0]),
+                    "rank": number(found.picks.rank[last, j]),
+                }
+            )
+        rows.sort(key=lambda r: (r["rank"] is None, -(r["rank"] or 0), r["name"]))
+        summary = {**self._emerging_summary(snap), "members_as_of": found.market.members_as_of}
+        return {"prices_date": snap.panel.dates[last], **summary, "shares": rows}
 
     def _running(self, snap: Snapshot, row: sqlite3.Row) -> dict:
         """An earlier suggestion that has not reached its selling point yet."""
@@ -444,7 +594,7 @@ class Service:
             j = panel.index[symbol]
             entry_t = panel.row_from(position.entry_date)
             stop_pct = stop_distance(panel, j, max(0, entry_t - 1))
-            reason = exit_reason(panel, snap.forecasts, j, entry_t, stop_pct, last)
+            reason = snap.exit_reason(j, entry_t, stop_pct)
             idea = ideas.get((symbol, position.entry_date), {})
             if "claude" in idea and "prices" not in idea:
                 reason = idea["claude"]["exit_reason"] or (reason if reason == "stop" else None)
@@ -467,7 +617,7 @@ class Service:
                     "gain": round(value - position.cost / 100, 2),
                     "gain_pct": number(value * 100 / position.cost - 1),
                     "stop_price": number(stop_price(panel, j, entry_t, stop_pct, last)),
-                    "rank": number(snap.forecasts.rank[last, j]),
+                    "rank": number(snap.ranking(j).rank[last, j]),
                     "advice": "sell" if reason else "hold",
                     "advice_reason": EXIT_TEXT.get(reason or "", ""),
                 }
@@ -512,12 +662,13 @@ class Service:
         return {
             **self.share_info(symbol),
             "price": number(panel.close[last, j]),
-            "forecast": number(snap.forecasts.forecast[last, j]),
-            "rank": number(snap.forecasts.rank[last, j]),
+            "forecast": number(snap.ranking(j).forecast[last, j]),
+            "rank": number(snap.ranking(j).rank[last, j]),
+            "slippage": self.costs_of(symbol).slippage,
             "reasons": self._reasons(snap, j),
             "study": study,
             "chart": chart,
-            "chart_link": self.market.chart_link(symbol) if panel.member[j] else None,
+            "chart_link": self.market.chart_link(symbol) if symbol in self.shares else None,
         }
 
     def scan(self) -> dict:
@@ -526,16 +677,25 @@ class Service:
         panel, signals, last = snap.panel, snap.signals, len(snap.panel.dates) - 1
         with self.db.connect() as conn:
             held = practice.replay(conn, panel, snap.splits).positions
+        gap, move, rank = signals.gap[last], signals.move[last], snap.forecasts.rank[last]
+        jumped = np.abs(gap) >= GAP
+        if snap.emerging:
+            # Smaller companies jump too often to list them all, but not the ones you hold.
+            smaller, yours = snap.emerging.panel.member, np.isin(panel.symbols, list(held))
+            gap = np.where(smaller, snap.emerging.signals.gap[last], gap)
+            move = np.where(smaller, snap.emerging.signals.move[last], move)
+            rank = np.where(smaller, snap.emerging.everyone.rank[last], rank)
+            jumped = jumped | (smaller & yours & (np.abs(gap) >= GAP))
 
         def rows(chosen: np.ndarray) -> list[dict]:
-            order = sorted(np.flatnonzero(chosen), key=lambda j: -abs(signals.gap[last, j]))
+            order = sorted(np.flatnonzero(chosen), key=lambda j: -abs(gap[j]))
             return [
                 {
                     **self.share_info(panel.symbols[j]),
                     "price": number(panel.close[last, j]),
-                    "gap": number(signals.gap[last, j]),
-                    "move": number(signals.move[last, j]),
-                    "rank": number(snap.forecasts.rank[last, j]),
+                    "gap": number(gap[j]),
+                    "move": number(move[j]),
+                    "rank": number(rank[j]),
                     "held": panel.symbols[j] in held,
                 }
                 for j in order
@@ -547,7 +707,7 @@ class Service:
             "breakout_gap": BREAKOUT_GAP,
             "market_up": bool(signals.market_up[last]),
             "breakouts": rows(signals.breakout[last]),
-            "gaps": rows(np.abs(signals.gap[last]) >= GAP),
+            "gaps": rows(jumped),
             "past": [
                 {k: number(v) if isinstance(v, float) else v for k, v in row.items()}
                 for row in snap.breakout_test
@@ -652,35 +812,50 @@ class Service:
         snap = self._ready()
         with self.db.connect() as conn:
             rows = conn.execute("SELECT * FROM suggestions ORDER BY id DESC").fetchall()
-        test = snap.backtest
+        smaller = snap.emerging
+        return {
+            "live": self._record(snap, [r for r in rows if r["source"] == "prices"]),
+            "claude": self._record(snap, [r for r in rows if r["source"] == "claude"]),
+            "claude_enabled": self.reviews.researcher is not None,
+            "backtest": self._test(snap.backtest),
+            "forecast": self._hit_rate(snap.forecasts),
+            "emerging": smaller
+            and {
+                "benchmark": smaller.market.benchmark.name,
+                "live": self._record(snap, [r for r in rows if r["source"] == "emerging"]),
+                "backtest": self._test(smaller.backtest),
+                "forecast": self._hit_rate(smaller.picks),
+            },
+        }
+
+    @staticmethod
+    def _hit_rate(forecasts: Forecasts) -> dict:
+        return {
+            "past_picks": forecasts.top_picks,
+            "hit_rate": number(forecasts.top_beat_average),
+            "horizon_days": HORIZON,
+        }
+
+    @staticmethod
+    def _test(test: Backtest) -> dict:
         step = max(1, len(test.dates) // 500)  # enough points for a smooth line
         keep = sorted({*range(0, len(test.dates), step), max(0, len(test.dates) - 1)})
         keep = keep if test.dates else []
         wins = [t["return"] > t["benchmark_return"] for t in test.trades]
         return {
-            "live": self._record(snap, [r for r in rows if r["source"] == "prices"]),
-            "claude": self._record(snap, [r for r in rows if r["source"] == "claude"]),
-            "claude_enabled": self.reviews.researcher is not None,
-            "backtest": {
-                "dates": [test.dates[i] for i in keep],
-                "strategy": [round(test.strategy[i], 4) for i in keep],
-                "benchmark": [round(test.benchmark[i], 4) for i in keep],
-                "average_share": [round(test.average_share[i], 4) for i in keep],
-                "stats": {
-                    "strategy": curve_stats(test.strategy),
-                    "benchmark": curve_stats(test.benchmark),
-                    "average_share": curve_stats(test.average_share),
-                },
-                "conditions": monthly_conditions(test) if test.dates else [],
-                "trades": len(test.trades),
-                "beat_benchmark": _mean(wins),
-                "profitable": _mean([t["return"] > 0 for t in test.trades]),
+            "dates": [test.dates[i] for i in keep],
+            "strategy": [round(test.strategy[i], 4) for i in keep],
+            "benchmark": [round(test.benchmark[i], 4) for i in keep],
+            "average_share": [round(test.average_share[i], 4) for i in keep],
+            "stats": {
+                "strategy": curve_stats(test.strategy),
+                "benchmark": curve_stats(test.benchmark),
+                "average_share": curve_stats(test.average_share),
             },
-            "forecast": {
-                "past_picks": snap.forecasts.top_picks,
-                "hit_rate": number(snap.forecasts.top_beat_average),
-                "horizon_days": HORIZON,
-            },
+            "conditions": monthly_conditions(test) if len(test.dates) > 1 else [],
+            "trades": len(test.trades),
+            "beat_benchmark": _mean(wins),
+            "profitable": _mean([t["return"] > 0 for t in test.trades]),
         }
 
     def _record(self, snap: Snapshot, rows: list[sqlite3.Row]) -> dict:
@@ -697,7 +872,7 @@ class Service:
         }
 
     def _pick(self, snap: Snapshot, row: sqlite3.Row) -> dict:
-        panel = snap.panel
+        panel = snap.emerging.panel if row["source"] == "emerging" and snap.emerging else snap.panel
         j = panel.index.get(row["symbol"])
         gain = bench = None
         if row["entry_date"] and j is not None:
@@ -709,7 +884,7 @@ class Service:
                     end, bench_end = panel.adj_open[exit_t, j], panel.bench_open[exit_t]
                 else:
                     end, bench_end = panel.adj[last, j], panel.bench[last]
-                costs = self.market.costs
+                costs = self.costs_of(row["symbol"])
                 sides = 2 if exit_t is not None else 1
                 charge = costs.buy_tax + sides * costs.slippage
                 gain = float(end / panel.adj_open[entry_t, j]) - 1 - charge
@@ -770,6 +945,17 @@ class Service:
         snap = self._ready()
         with self.write_lock, self.db.connect() as conn:
             practice.reset(conn, snap.panel.dates[-1], round(starting_cash * 100))
+
+
+def sales_text(growth: Growth) -> str:
+    def change(value: float) -> str:
+        return f"{'grew' if value >= 0 else 'fell'} {abs(value):.0%}"
+
+    month = f"{date.fromisoformat(growth.year_end):%B %Y}"
+    text = f"Sales {change(growth.latest)} in the year to {month}"
+    if growth.years > 1:
+        text += f", and {change(growth.average)} a year on average over {growth.years} years"
+    return f"{text}."
 
 
 def _mean(values: list) -> float | None:

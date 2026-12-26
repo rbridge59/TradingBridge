@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
@@ -46,7 +47,9 @@ class FakeProvider(DemoProvider):
 
 @pytest.fixture(scope="session")
 def market():
-    return load_market("uk")
+    full = load_market("uk")
+    # Fewer smaller companies than the real list, to keep tests quick.
+    return replace(full, emerging=replace(full.emerging, shares=full.emerging.shares[:45]))
 
 
 @pytest.fixture

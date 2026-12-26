@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -164,7 +165,9 @@ def place_order(
     return cursor.lastrowid
 
 
-def fill_orders(conn: sqlite3.Connection, panel: Panel, splits: Splits, costs: Costs) -> int:
+def fill_orders(
+    conn: sqlite3.Connection, panel: Panel, splits: Splits, costs_of: Callable[[str], Costs]
+) -> int:
     """Fill waiting orders at the first opening price after they were placed."""
     due = []
     for order in conn.execute("SELECT * FROM orders WHERE status = 'pending'"):
@@ -178,6 +181,7 @@ def fill_orders(conn: sqlite3.Connection, panel: Panel, splits: Splits, costs: C
         factor = split_factor(splits, order["symbol"], day)
         price = float(panel.open[t, j]) * factor  # as quoted on the day
         account = replay(conn, panel, splits, until=day)
+        costs = costs_of(order["symbol"])
         placed_on = order["created_at"][:10]
         since_placed = split_factor(splits, order["symbol"], placed_on) / factor
         if order["max_price"] and price > order["max_price"] / since_placed + EPSILON:

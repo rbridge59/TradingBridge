@@ -24,7 +24,7 @@ class Panel:
     adj: np.ndarray  # total-return close, carried forward the same way
     bench_open: np.ndarray  # total-return basis
     bench: np.ndarray
-    member: np.ndarray  # False for shares that left the index but are still held or tracked
+    member: np.ndarray  # False for shares outside the list being ranked
 
     @cached_property
     def index(self) -> dict[str, int]:
@@ -63,9 +63,25 @@ def carry_forward(values: np.ndarray, limit: int | None = MAX_GAP) -> np.ndarray
     return np.where(too_old, np.nan, out)
 
 
+def benchmark_prices(
+    bars: tuple[list[str], np.ndarray], dates: list[str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """A tracker fund's opening and closing prices on `dates`, with dividends reinvested."""
+    position = {d: t for t, d in enumerate(dates)}
+    close = np.full((len(dates), 1), np.nan)
+    opening = np.full(len(dates), np.nan)
+    for day, row in zip(*bars, strict=True):
+        if day in position:
+            close[position[day]] = row[4]
+            opening[position[day]] = row[0] * row[4] / row[3]
+    close = carry_forward(close, None)[:, 0]
+    return np.where(np.isnan(opening), close, opening), close
+
+
 def build_panel(market: Market, bars: dict[str, tuple[list[str], np.ndarray]]) -> Panel | None:
     members = [s.symbol for s in market.shares if s.symbol in bars]
-    former = sorted(set(bars) - set(members) - {market.benchmark.symbol})
+    trackers = {m.benchmark.symbol for m in (market, market.emerging) if m}
+    former = sorted(set(bars) - set(members) - trackers)
     symbols = members + former
     if not members or market.benchmark.symbol not in bars:
         return None
@@ -83,16 +99,8 @@ def build_panel(market: Market, bars: dict[str, tuple[list[str], np.ndarray]]) -
     keep = traded >= listed / 2
     dates = [d for d, k in zip(all_dates, keep, strict=True) if k]
     cube = cube[keep]
-    position = {d: t for t, d in enumerate(dates)}
 
-    bench = np.full((len(dates), 1), np.nan)
-    bench_open = np.full((len(dates), 1), np.nan)
-    for day, row in zip(*bars[market.benchmark.symbol], strict=True):
-        if day in position:
-            bench[position[day]] = row[4]
-            bench_open[position[day]] = row[0] * row[4] / row[3]
-    bench = carry_forward(bench, None)[:, 0]
-    bench_open = bench_open[:, 0]
+    bench_open, bench = benchmark_prices(bars[market.benchmark.symbol], dates)
     return Panel(
         dates=dates,
         symbols=symbols,
@@ -101,7 +109,7 @@ def build_panel(market: Market, bars: dict[str, tuple[list[str], np.ndarray]]) -
         low=cube[:, :, 2],
         close=carry_forward(cube[:, :, 3]),
         adj=carry_forward(cube[:, :, 4]),
-        bench_open=np.where(np.isnan(bench_open), bench, bench_open),
+        bench_open=bench_open,
         bench=bench,
         member=np.arange(len(symbols)) < len(members),
     )
