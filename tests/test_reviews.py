@@ -6,6 +6,7 @@ from conftest import advance
 from tradingbridge.config import Settings
 from tradingbridge.db import Database
 from tradingbridge.research import ResearchError, ResearchUnavailable, Study, Verdict
+from tradingbridge.reviews import AVOID_LASTS
 from tradingbridge.service import Service
 
 
@@ -148,3 +149,29 @@ def test_a_database_from_the_first_version_is_upgraded(tmp_path):
     with Database(path).connect() as conn:
         row = conn.execute("SELECT * FROM suggestions").fetchone()
     assert row["source"] == "prices" and row["study_id"] is None
+
+
+def test_a_share_claude_avoids_is_marked_where_another_method_suggests_it(
+    service, clock, researcher
+):
+    idea = service.today()["buy"][0]["symbol"]
+    assert service.today()["buy"][0]["avoid"] is None
+    researcher.views = {idea: ("avoid", 2)}
+    clock.now = clock.now.replace(day=2, hour=8)
+    service.reviews.review()
+    marked = {b["symbol"]: b["avoid"] for b in service.today()["buy"]}
+    assert marked.pop(idea) == {"studied_on": "2026-06-02", "summary": "Profits rose."}
+    assert marked and not any(marked.values())
+    assert service.share(idea)["avoid"]
+
+    service.place_order("buy", idea, 500, None)
+    clock.now = clock.now.replace(hour=19)
+    service.refresh()
+    advance(service, clock)
+    today = service.today()
+    running = {r["symbol"]: r["avoid"] for r in today["running"]}
+    assert running[idea] and [h["avoid"] for h in today["hold"]] == [running[idea]]
+
+    clock.now += AVOID_LASTS
+    assert service.share(idea)["avoid"] is None, "old advice isn't repeated for ever"
+    assert service.share(idea)["study"]["view"] == "avoid"

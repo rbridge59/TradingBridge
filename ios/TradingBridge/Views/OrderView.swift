@@ -8,15 +8,18 @@ struct Ticket: Identifiable {
     let suggested: Double
     var maxPrice: Double?
     var slippage: Double?
+    var avoid: Avoid?
     var id: String { side + symbol }
 
     static func buy(_ idea: Idea) -> Ticket {
         Ticket(side: "buy", symbol: idea.symbol, name: idea.name,
-               suggested: idea.suggestedAmount.rounded(.down), maxPrice: idea.maxPrice, slippage: idea.slippage)
+               suggested: idea.suggestedAmount.rounded(.down), maxPrice: idea.maxPrice, slippage: idea.slippage,
+               avoid: idea.avoid)
     }
 
     static func buy(_ share: ShareDetail) -> Ticket {
-        Ticket(side: "buy", symbol: share.symbol, name: share.name, suggested: 1000, slippage: share.slippage)
+        Ticket(side: "buy", symbol: share.symbol, name: share.name, suggested: 1000, slippage: share.slippage,
+               avoid: share.avoid)
     }
 
     static func sell(_ holding: Holding) -> Ticket {
@@ -46,6 +49,7 @@ struct OrderView: View {
         NavigationStack {
             Form {
                 Group {
+                    if let avoid = ticket.avoid { Section { AvoidLabel(text: avoid.text) } }
                     Section {
                         TextField("Amount", value: $size, format: .number)
                             .keyboardType(.decimalPad)

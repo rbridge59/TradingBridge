@@ -44,7 +44,9 @@ Claude can study companies' results and news and make its own suggestions, next 
 
 Once a week the server picks 20 shares: any of Claude's own ideas still running, then those with the best price trends. For each one Claude searches the web for the latest results and news, then answers buy, hold or avoid with a conviction from 1 to 5, its reasons, the risks and its sources. Shares it rates a buy with a conviction of 3 or more become ideas, at most ten at a time. They use the same maximum buying price and stop level as the others, and are also sold when a later review says avoid.
 
-- **Cost.** A rough estimate is $6 a week, and it hasn't been measured yet. The Today page adds up what each month has cost, from the prices in [`research.py`](tradingbridge/research.py). `TB_CLAUDE_MODEL=claude-sonnet-5-6` costs about half as much.
+If Claude says to avoid a share that another method suggests, or that you hold, the app shows a warning next to it and before you buy it. The warning doesn't change the other method's ideas or its track record, and goes after four weeks unless Claude says it again.
+
+- **Cost.** The first full review came to $5.23 by the app's own sums, so expect about $5 to $6 a week. The Today page adds up what each month has cost, from the prices in [`research.py`](tradingbridge/research.py). `TB_CLAUDE_MODEL=claude-sonnet-5-6` costs about half as much.
 - **It can't be tested on past prices.** Claude may already know what happened to these companies, so a test would flatter it. The track record of live suggestions is the only fair evidence, and it takes many months.
 - **It can be wrong.** It may misread a report or miss news. The app only lists sources that really appeared in Claude's search results, so check them.
 - The company names and price trends are sent to Anthropic. Your password, holdings and trades are not.

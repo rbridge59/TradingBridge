@@ -465,6 +465,7 @@ class Service:
                 )
             }
             claude = self.reviews.summary(conn)
+            avoided = self.reviews.avoided(conn)
             holdings = self._holdings(snap, conn, account, pending)
             warnings = self._warnings(conn, account, holdings)
         ordered = {(o["side"], o["symbol"]) for o in pending}
@@ -493,6 +494,7 @@ class Service:
                     "held": row["symbol"] in account.positions,
                     "ordered": ("buy", row["symbol"]) in ordered,
                     "study": studies.get(row["study_id"]),
+                    "avoid": avoided.get(row["symbol"]),
                     "slippage": self.costs_of(row["symbol"]).slippage,
                 }
             )
@@ -500,7 +502,9 @@ class Service:
         followed: dict[str, list[dict]] = {"prices": [], "claude": [], "emerging": []}
         for row in running:
             if row["symbol"] in panel.index:
-                followed[row["source"]].append(self._running(snap, row))
+                followed[row["source"]].append(
+                    {**self._running(snap, row), "avoid": avoided.get(row["symbol"])}
+                )
         smaller = self._emerging_summary(snap)
         return {
             "prices_date": panel.dates[-1],
@@ -589,6 +593,7 @@ class Service:
         ideas: dict[tuple[str, str], dict[str, sqlite3.Row]] = {}
         for row in conn.execute("SELECT * FROM suggestions WHERE entry_date IS NOT NULL"):
             ideas.setdefault((row["symbol"], row["entry_date"]), {})[row["source"]] = row
+        avoided = self.reviews.avoided(conn)
         out = []
         for symbol, position in account.positions.items():
             j = panel.index[symbol]
@@ -620,6 +625,7 @@ class Service:
                     "rank": number(snap.ranking(j).rank[last, j]),
                     "advice": "sell" if reason else "hold",
                     "advice_reason": EXIT_TEXT.get(reason or "", ""),
+                    "avoid": avoided.get(symbol),
                 }
             )
         return sorted(out, key=lambda h: -h["value"])
@@ -653,6 +659,7 @@ class Service:
             return None
         with self.db.connect() as conn:
             study = self.reviews.latest(conn, symbol)
+            avoid = self.reviews.avoided(conn).get(symbol)
         begin = max(0, last - 504)
         chart = [
             [panel.dates[t], number(panel.close[t, j])]
@@ -667,6 +674,7 @@ class Service:
             "slippage": self.costs_of(symbol).slippage,
             "reasons": self._reasons(snap, j),
             "study": study,
+            "avoid": avoid,
             "chart": chart,
             "chart_link": self.market.chart_link(symbol) if symbol in self.shares else None,
         }
