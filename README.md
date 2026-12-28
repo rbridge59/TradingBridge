@@ -13,7 +13,7 @@ cp .env.example .env      # then open .env and set TB_PASSWORD
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080> and sign in. The first start downloads about ten years of prices, which takes a few minutes. After that it updates itself each weekday evening.
+Open <http://localhost:8080> and sign in. The first start downloads about ten years of prices, which takes a few minutes. After that it updates itself every trading day in the evening, skipping weekends and bank holidays.
 
 To look around with made-up prices first, set `TB_PROVIDER=demo` in `.env`.
 
@@ -169,7 +169,7 @@ Daily prices come from Yahoo Finance's public chart service. It is free and need
 
 ## Another market
 
-The market is one file, [`markets/uk.json`](tradingbridge/markets/uk.json): the list of shares, currency, opening hours, costs and tracker fund to compare with. Copy it, change it, and set `TB_MARKET` to the new file's name. The `emerging` part, with the smaller companies, can be left out. The FTSE 100 list is correct as of 21 December 2026 and leaves out three members that London prices in dollars or euros: Compass Group, IHG and Metlen. The FTSE 250 list is from the same date. Both need updating when the indexes change each quarter.
+The market is one file, [`markets/uk.json`](tradingbridge/markets/uk.json): the list of shares, currency, opening hours, holidays, costs and tracker fund to compare with. Copy it, change it, and set `TB_MARKET` to the new file's name. Bank holidays in England are worked out by rule for every year; put a one-off closure, such as one for a coronation, in `extra_holidays` as `"2027-05-10"`. Set `holidays` to `""` for a market outside the UK and list its closing days in `extra_holidays`. The `emerging` part, with the smaller companies, can be left out. The FTSE 100 list is correct as of 21 December 2026 and leaves out three members that London prices in dollars or euros: Compass Group, IHG and Metlen. The FTSE 250 list is from the same date. Both need updating when the indexes change each quarter.
 
 ## Settings
 

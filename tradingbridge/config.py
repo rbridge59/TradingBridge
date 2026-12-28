@@ -10,6 +10,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from .holidays import CALENDARS
+
 MARKETS_DIR = Path(__file__).parent / "markets"
 
 
@@ -42,6 +44,8 @@ class Market:
     benchmark: Share
     costs: Costs
     shares: tuple[Share, ...]
+    holidays: str = ""  # a name in holidays.CALENDARS; empty means only weekends are closed
+    extra_holidays: frozenset[date] = frozenset()  # one-off closures, such as a coronation
     emerging: Market | None = None  # smaller companies, with their own tracker fund and costs
 
     def chart_link(self, symbol: str) -> str | None:
@@ -53,13 +57,24 @@ class Market:
             ticker += "."
         return self.chart_url.format(ticker=ticker)
 
+    def is_trading_day(self, day: date) -> bool:
+        if day.weekday() >= 5 or day in self.extra_holidays:
+            return False
+        return not self.holidays or day not in CALENDARS[self.holidays](day.year)
+
+    def first_trading_day(self, day: date) -> date:
+        """`day` itself if the market opens then, or the next day it does."""
+        while not self.is_trading_day(day):
+            day += timedelta(days=1)
+        return day
+
     def last_complete_day(self, now: datetime) -> date:
-        """The latest weekday whose closing prices should be published by `now`."""
+        """The latest trading day whose closing prices should be published by `now`."""
         local = now.astimezone(self.tz)
         day = local.date()
         if local.time() < self.data_ready_time:
             day -= timedelta(days=1)
-        while day.weekday() >= 5:
+        while not self.is_trading_day(day):
             day -= timedelta(days=1)
         return day
 
@@ -69,9 +84,7 @@ class Market:
         day = local.date()
         if local.time() >= self.open_time:
             day += timedelta(days=1)
-        while day.weekday() >= 5:
-            day += timedelta(days=1)
-        return day
+        return self.first_trading_day(day)
 
 
 def load_market(market_id: str, commission: float | None = None) -> Market:
@@ -94,6 +107,8 @@ def load_market(market_id: str, commission: float | None = None) -> Market:
         open_time=time.fromisoformat(raw["open_time"]),
         data_ready_time=time.fromisoformat(raw["data_ready_time"]),
         chart_url=raw.get("chart_url", ""),
+        holidays=raw.get("holidays", ""),
+        extra_holidays=frozenset(map(date.fromisoformat, raw.get("extra_holidays", []))),
         benchmark=Share(raw["benchmark"]["symbol"], raw["benchmark"]["name"], "Benchmark"),
         costs=Costs(**costs),
         shares=tuple(Share(**s) for s in raw["shares"]),
