@@ -33,8 +33,19 @@ class History:
     splits: dict[str, float] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class YearSales:
+    year_end: str
+    amount: float
+    currency: str
+
+
 class Provider(Protocol):
     def fetch(self, symbol: str, until: date) -> History: ...
+
+    def fetch_sales(self, symbol: str) -> list[YearSales]:
+        """Yearly sales, oldest first. Empty if the source has none for this company."""
+        ...
 
 
 def repair_unit_glitches(prices: np.ndarray) -> np.ndarray:
@@ -79,6 +90,10 @@ class YahooProvider:
     """Yahoo Finance's public chart endpoint. No key needed; for personal use only."""
 
     URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+    SALES_URL = (
+        "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}"
+    )
+    SALES = "annualOperatingRevenue"
 
     def __init__(self, market: Market, client: httpx.Client | None = None, pause: float = 0.4):
         self.market = market
@@ -89,16 +104,30 @@ class YahooProvider:
 
     def fetch(self, symbol: str, until: date) -> History:
         params = {"range": "10y", "interval": "1d", "events": "split"}
+        return self.parse(self._get(self.URL, symbol, params), until)
+
+    def fetch_sales(self, symbol: str) -> list[YearSales]:
+        params = {
+            "symbol": symbol,
+            "type": self.SALES,
+            "period1": 0,
+            "period2": int(time.time()),
+            "merge": "false",
+            "padTimeSeries": "true",
+        }
+        return self.parse_sales(self._get(self.SALES_URL, symbol, params))
+
+    def _get(self, url: str, symbol: str, params: dict) -> dict:
         error = "no response"
         for attempt in range(4):
             time.sleep(self.pause * (1 if attempt == 0 else 5 * 2**attempt))
             try:
-                response = self.client.get(self.URL.format(symbol=symbol), params=params)
+                response = self.client.get(url.format(symbol=symbol), params=params)
             except httpx.HTTPError as exc:
                 error = type(exc).__name__
                 continue
             if response.status_code == 200:
-                return self.parse(response.json(), until)
+                return response.json()
             error = f"HTTP {response.status_code}"
             if response.status_code != 429 and response.status_code < 500:
                 break
@@ -139,6 +168,18 @@ class YahooProvider:
         dates = [d for d, ok in zip(dates, good, strict=True) if ok]
         return History(dates, prices[good], splits)
 
+    def parse_sales(self, payload: dict) -> list[YearSales]:
+        try:
+            years = [
+                YearSales(y["asOfDate"], float(y["reportedValue"]["raw"]), y["currencyCode"])
+                for series in payload["timeseries"]["result"]
+                for y in series.get(self.SALES, [])
+                if y and y["periodType"] == "12M"
+            ]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProviderError("sales figures were not in the expected format") from exc
+        return sorted(years, key=lambda y: y.year_end)
+
     def _day(self, stamp: int) -> date:
         return datetime.fromtimestamp(stamp, UTC).astimezone(self.market.tz).date()
 
@@ -175,6 +216,14 @@ class DemoProvider:
         low = np.minimum(open_, close) * np.exp(-volatility * 0.4 * np.abs(noise[:, 3]))
         prices = np.column_stack([open_, high, low, close, close])
         return History([d.isoformat() for d in days], prices)
+
+    def fetch_sales(self, symbol: str) -> list[YearSales]:
+        rng = np.random.default_rng(zlib.crc32(f"{symbol} sales".encode()))
+        amounts = 1e8 * np.cumprod(1 + rng.normal(0.12, 0.08, 10))
+        return [
+            YearSales(f"{self.START.year + i}-12-31", float(a), self.market.currency)
+            for i, a in enumerate(amounts)
+        ]
 
 
 def make_provider(name: str, market: Market) -> Provider:

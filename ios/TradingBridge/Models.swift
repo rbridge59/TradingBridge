@@ -31,6 +31,54 @@ struct Today: Decodable {
     let pastHitRate: Double?
     /// Missing on servers from before Claude's suggestions were added.
     let claude: ClaudeIdeas?
+    /// Missing on servers from before emerging shares were added.
+    let emerging: EmergingIdeas?
+}
+
+/// Growth and worst fall of one line in a test on past prices.
+struct TestStats: Decodable {
+    let totalReturn: Double
+    let yearlyReturn: Double
+    let worstFall: Double
+}
+
+/// How ideas for smaller, fast-growing companies did on past prices.
+struct EmergingPast: Decodable {
+    let strategy: TestStats
+    let benchmark: TestStats
+    let averageShare: TestStats
+}
+
+struct EmergingIdeas: Decodable {
+    let growing: Int
+    let growthNeeded: Double
+    let benchmark: String
+    let testedFrom: String?
+    let past: EmergingPast?
+    let buy: [Idea]
+    let running: [Pick]
+}
+
+/// Every smaller company growing fast enough, best ranked first.
+struct EmergingList: Decodable {
+    struct Row: Decodable, Identifiable {
+        let symbol: String
+        let name: String
+        let salesGrowth: Double
+        let latestGrowth: Double
+        let growthYears: Int
+        let rank: Double?
+        var id: String { symbol }
+    }
+
+    let companies: Int
+    let growing: Int
+    let growthNeeded: Double
+    let growthYears: Int
+    let benchmark: String
+    let testedFrom: String?
+    let past: EmergingPast?
+    let shares: [Row]
 }
 
 struct ClaudeIdeas: Decodable {
@@ -82,6 +130,8 @@ struct Idea: Decodable, Identifiable {
     let suggestedAmount: Double
     let reasons: [String]
     let study: Study?
+    /// Missing on older servers, like the one on a share's page.
+    let slippage: Double?
     let held: Bool
     let ordered: Bool
     var id: String { symbol }
@@ -174,6 +224,7 @@ struct ShareDetail: Decodable {
     let rank: Double?
     let reasons: [String]
     let study: Study?
+    let slippage: Double?
     let chart: [Point]
     /// Missing on servers from before this was added.
     let chartLink: String?
@@ -233,16 +284,10 @@ struct Performance: Decodable {
     }
 
     struct Backtest: Decodable {
-        struct Stats: Decodable {
-            let totalReturn: Double
-            let yearlyReturn: Double
-            let worstFall: Double
-        }
-
         struct AllStats: Decodable {
-            let strategy: Stats?
-            let benchmark: Stats?
-            let averageShare: Stats?
+            let strategy: TestStats?
+            let benchmark: TestStats?
+            let averageShare: TestStats?
         }
 
         let dates: [String]
@@ -250,6 +295,8 @@ struct Performance: Decodable {
         let benchmark: [Double]
         let averageShare: [Double]
         let stats: AllStats
+        let trades: Int
+        let beatBenchmark: Double?
     }
 
     struct Forecast: Decodable {
@@ -257,8 +304,15 @@ struct Performance: Decodable {
         let hitRate: Double?
     }
 
+    struct Emerging: Decodable {
+        let benchmark: String
+        let live: Live
+        let backtest: Backtest
+    }
+
     let live: Live
     let claude: Live?
+    let emerging: Emerging?
     let backtest: Backtest
     let forecast: Forecast
 }

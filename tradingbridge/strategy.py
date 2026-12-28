@@ -79,7 +79,8 @@ def compute_features(panel: Panel) -> np.ndarray:
 
 def rank_rows(values: np.ndarray) -> np.ndarray:
     """Rank each day's values from 0 (lowest) to 1 (highest), keeping blanks blank."""
-    order = np.argsort(np.argsort(values, axis=1), axis=1).astype(float)
+    # Stable, so ties (shares at their 12-month high) do not depend on what else is in the table.
+    order = np.argsort(np.argsort(values, axis=1, kind="stable"), axis=1).astype(float)
     count = np.sum(~np.isnan(values), axis=1, keepdims=True)
     order[np.isnan(values)] = np.nan
     return order / np.maximum(count - 1, 1)

@@ -124,13 +124,14 @@ function limitCheck(symbol, { limits, fall, value, committed }) {
 async function buy(share, { amount = 1000, maxPrice = null } = {}) {
   let check;
   try { check = limitCheck(share.symbol, await api("/habits")); } catch (exc) { return handle(exc); }
-  const { buy_tax, slippage, commission } = status.costs;
+  const { buy_tax, commission } = status.costs;
+  const slippage = share.slippage ?? status.costs.slippage;
   openForm({
     title: `Buy ${share.name}`,
     text: [
       `The order goes through at the opening price on ${date(status.next_trade_date)}, or the next trading day after that.`,
       maxPrice && `It will be skipped if the price opens above ${money(maxPrice)}.`,
-      `Costs are taken off as they would be for real: ${percent(buy_tax)} tax, about ${percent(slippage)} for the spread and a ${money(commission)} dealing fee.`,
+      `Costs are taken off as they would be for real: ${percent(buy_tax)} tax, about ${percent(slippage, 2)} for the spread and a ${money(commission)} dealing fee.`,
     ].filter(Boolean),
     field: { label: `Practice money to spend (${currency()})`, attrs: { min: 1, step: "0.01", value: Math.floor(amount) || "" } },
     check,
@@ -225,6 +226,29 @@ function claudeSection(c) {
   ];
 }
 
+// What the past test says about buying emerging shares, good or bad.
+function emergingEvidence(e) {
+  if (!e.past) return "There isn't enough history yet to say whether these ideas work.";
+  const { strategy, benchmark, average_share: average } = e.past;
+  const ahead = strategy.yearly_return > Math.max(benchmark.yearly_return, average.yearly_return);
+  return `Tested on past prices since ${date(e.tested_from)}, following these ideas returned ${signed(strategy.yearly_return)} a year after costs, against ${signed(benchmark.yearly_return)} for a ${e.benchmark}. ${ahead
+    ? "That is a short test, and in tests like this a few big winners often make all the difference, so don't rely on it with real money."
+    : "So they haven't beaten the market. Don't use them with real money."}`;
+}
+
+function emergingSection(e) {
+  const few = e.growing < 20 && "There aren't enough companies with recent sales figures to rank them yet.";
+  return [
+    h("h2", {}, "Buy: emerging shares"),
+    h("p", { class: "muted" }, `Smaller UK companies whose sales are growing by ${percent(e.growth_needed, 0)} a year or more, with the best price trends. Smaller shares swing more and cost more to trade.`),
+    h("p", { class: "muted" }, emergingEvidence(e)),
+    e.buy.length > 0 ? h("div", { class: "stack" }, e.buy.map(buyIdea))
+      : h("p", { class: "panel" }, few || "No new emerging shares to buy today."),
+    h("p", { class: "gap" }, h("a", { href: "#emerging" }, `See all ${e.growing} fast-growing companies`)),
+    e.running.length > 0 && [h("h3", { class: "gap" }, "Earlier emerging share ideas still running"), runningTable(e.running)],
+  ];
+}
+
 const runningTable = (rows) => table([
   { head: "Share", cell: shareLink },
   { head: "Since", cls: "left wide", cell: (r) => date(r.entry_date) },
@@ -275,6 +299,7 @@ async function todayPage() {
     d.buy.length
       ? h("div", { class: "stack" }, d.buy.map(buyIdea))
       : h("p", { class: "panel" }, "Nothing new to buy today. New ideas appear when an earlier one is sold and another share qualifies."),
+    d.emerging && emergingSection(d.emerging),
     d.hold.length > 0 && [h("h2", {}, "Keep"), table(holdingColumns, d.hold)],
     d.running.length > 0 && [
       h("h2", {}, "Earlier price-trend ideas still running"),
@@ -444,6 +469,25 @@ async function scanPage() {
   ];
 }
 
+async function emergingPage() {
+  const d = await api("/emerging");
+  return [
+    h("h1", {}, "Emerging shares"),
+    h("p", { class: "muted" }, `${d.growing} of ${d.companies} smaller UK companies have grown their yearly sales by ${percent(d.growth_needed, 0)} a year or more, on average over up to ${d.growth_years} years, and grew in the latest one. They are in order of price trend, best first.`),
+    h("p", { class: "muted" }, "Not all of these are suggestions to buy. ", h("a", { href: "#today" }, "See the ones that are")),
+    h("p", {}, emergingEvidence(d)),
+    d.shares.length ? table([
+      { head: "Share", cell: (r) => [shareLink(r), h("div", { class: "muted small" }, r.sector)] },
+      { head: "Sales growth a year", cell: (r) => [change(r.sales_growth, signed(r.sales_growth, 0)), h("div", { class: "muted small" }, `over ${r.growth_years} ${r.growth_years === 1 ? "year" : "years"}`)] },
+      { head: "Latest year", cls: "wide", cell: (r) => change(r.latest_growth, signed(r.latest_growth, 0)) },
+      { head: "Last close", cls: "wide", cell: (r) => money(r.price) },
+      { head: "Share price, year to last month", cls: "wide", cell: (r) => change(r.year_return, signed(r.year_return, 0)) },
+      { head: "Ranking", cell: (r) => place(r.rank) },
+    ], d.shares) : h("p", { class: "panel" }, "There are no sales figures yet. They are fetched with the next price update."),
+    h("p", { class: "muted small gap" }, "Sales can jump because a company bought another one, not because it is doing better. Property companies and investment trusts are left out, because their figures follow the value of what they own."),
+  ];
+}
+
 async function sharesPage() {
   const rows = await api("/shares");
   const columns = [
@@ -463,7 +507,7 @@ async function sharesPage() {
   return [
     h("h1", {}, "All shares, best forecast first"),
     h("p", { class: "muted" }, "The forecast is how far each share is expected to beat or lag the average share over the next three months."),
-    h("p", {}, h("a", { href: "#scan" }, "See the latest jumps and breakouts")),
+    h("p", {}, h("a", { href: "#emerging" }, "See emerging shares"), " · ", h("a", { href: "#scan" }, "See the latest jumps and breakouts")),
     h("div", { class: "search" }, h("label", { for: "find" }, "Find a share"), h("input", { id: "find", type: "search", oninput: filter })),
     list,
   ];
@@ -493,6 +537,43 @@ async function sharePage(symbol) {
   ];
 }
 
+function growthChart(test, benchmark) {
+  return h("div", { class: "panel" }, lineChart({
+    dates: test.dates, format: (v) => signed(v - 1, 0), label: "Growth of the suggestions compared with the market",
+    series: [
+      { name: "Following every suggestion", values: test.strategy },
+      { name: benchmark, values: test.benchmark },
+      { name: "A little of every share", values: test.average_share },
+    ],
+  }));
+}
+
+const growthTable = (stats, benchmark) => table([
+  { head: "", cell: (r) => r.name },
+  { head: "Growth a year", cell: (r) => signed(r.yearly_return) },
+  { head: "Total growth", cell: (r) => signed(r.total_return, 0) },
+  { head: "Worst fall", cell: (r) => signed(r.worst_fall, 0) },
+], [
+  { name: "Following every suggestion", ...stats.strategy },
+  { name: benchmark, ...stats.benchmark },
+  { name: "A little of every share", ...stats.average_share },
+]);
+
+function emergingTest({ backtest, forecast, benchmark }) {
+  const { stats } = backtest;
+  return [
+    h("h2", {}, "Emerging share ideas tested on past prices"),
+    !stats.strategy ? h("p", {}, "There isn't enough history yet to test these.") : [
+      h("p", {}, `After costs, following every suggestion since ${date(backtest.dates[0])} would have returned ${signed(stats.strategy.yearly_return)} a year, against ${signed(stats.benchmark.yearly_return)} for a ${benchmark} and ${signed(stats.average_share.yearly_return)} for a little of every smaller company.`),
+      h("p", { class: "caution" }, `Treat this as weak evidence. The price source has only four years of sales figures, so the test is short. ${count(backtest.trades)} trades finished and only ${percent(backtest.beat_benchmark, 0)} of them beat the tracker, so the result rests on a few big winners. It also uses today's list of companies, which leaves out ones that failed or shrank.`),
+      growthChart(backtest, benchmark),
+      h("br"),
+      growthTable(stats, benchmark),
+      h("p", { class: "muted small gap" }, `${percent(forecast.hit_rate, 0)} of ${count(forecast.past_picks)} top picks beat the average smaller company over three months. A coin toss would get 50%.`),
+    ],
+  ];
+}
+
 function verdict(stats, forecast) {
   if (!stats.strategy) return "There isn't enough price history yet to test the method.";
   const ahead = stats.strategy.yearly_return - stats.average_share.yearly_return;
@@ -505,16 +586,16 @@ function verdict(stats, forecast) {
 const MARKETS = { rising: "Rising", flat: "Flat", falling: "Falling" };
 const PICK_STATUS = { waiting: "New", open: "Running", closing: "Selling", closed: "Sold", missed: "Skipped, opened too high" };
 
-function liveRecord(record) {
+function liveRecord(record, benchmark = status.benchmark) {
   if (!record.picks.length) return h("p", { class: "panel" }, "No suggestions yet.");
   return [
     record.closed < record.closed_needed && h("p", { class: "muted" },
       `Too early to judge: ${record.closed} finished so far, and ${record.closed_needed} is the least worth looking at. Even then, luck plays a large part.`),
     record.judged > 0 && facts([
       ["Suggestions bought", String(record.judged)],
-      [`Beat the ${status.benchmark}`, `${record.beat_benchmark} of ${record.judged}`],
+      [`Beat the ${benchmark}`, `${record.beat_benchmark} of ${record.judged}`],
       ["Average return", change(record.average_return)],
-      [`${status.benchmark}, same dates`, change(record.average_benchmark)],
+      [`${benchmark}, same dates`, change(record.average_benchmark)],
     ], "figures"),
     table([
       { head: "Share", cell: shareLink },
@@ -527,7 +608,7 @@ function liveRecord(record) {
 }
 
 async function recordPage() {
-  const { live, claude, claude_enabled: claudeOn, backtest, forecast } = await api("/performance");
+  const { live, claude, claude_enabled: claudeOn, backtest, forecast, emerging } = await api("/performance");
   const { stats } = backtest;
   return [
     h("h1", {}, "Do the suggestions work?"),
@@ -536,29 +617,14 @@ async function recordPage() {
     (claudeOn || claude.picks.length > 0) && [h("h3", { class: "gap" }, "Claude's ideas"), liveRecord(claude)],
     h("h3", { class: "gap" }, "Price-trend ideas"),
     liveRecord(live),
+    emerging && [h("h3", { class: "gap" }, "Emerging share ideas"), liveRecord(emerging.live, emerging.benchmark)],
     h("h2", {}, "Price-trend ideas tested on past prices"),
     claudeOn && h("p", { class: "muted" }, "Claude's ideas aren't tested this way, because Claude may already know what happened to these companies."),
     h("p", {}, verdict(stats, forecast)),
     stats.strategy && [
-      h("div", { class: "panel" }, lineChart({
-        dates: backtest.dates, format: (v) => signed(v - 1, 0), label: "Growth of the suggestions compared with the market",
-        series: [
-          { name: "Following every suggestion", values: backtest.strategy },
-          { name: status.benchmark, values: backtest.benchmark },
-          { name: "A little of every share", values: backtest.average_share },
-        ],
-      })),
+      growthChart(backtest, status.benchmark),
       h("br"),
-      table([
-        { head: "", cell: (r) => r.name },
-        { head: "Growth a year", cell: (r) => signed(r.yearly_return) },
-        { head: "Total growth", cell: (r) => signed(r.total_return, 0) },
-        { head: "Worst fall", cell: (r) => signed(r.worst_fall, 0) },
-      ], [
-        { name: "Following every suggestion", ...stats.strategy },
-        { name: status.benchmark, ...stats.benchmark },
-        { name: "A little of every share", ...stats.average_share },
-      ]),
+      growthTable(stats, status.benchmark),
       backtest.conditions.length > 0 && [
         h("h2", {}, "In different markets"),
         h("p", { class: "muted" }, `The average month, grouped by what the ${status.benchmark} did. Between −1% and +1% counts as flat.`),
@@ -575,12 +641,13 @@ async function recordPage() {
         h("li", {}, `${count(backtest.trades)} finished trades, ${percent(backtest.profitable, 0)} of them profitable after costs.`),
         h("li", {}, "It uses today's list of companies, so shares that did badly and dropped out of the index are missing. That flatters the suggestions and “a little of every share” alike, so compare those two with each other. The tracker fund has no such advantage.")),
     ],
+    emerging && emergingTest(emerging),
   ];
 }
 
 // ---- Page switching -------------------------------------------------------------------
 
-const pages = { today: todayPage, portfolio: portfolioPage, habits: habitsPage, shares: sharesPage, scan: scanPage, share: sharePage, record: recordPage };
+const pages = { today: todayPage, portfolio: portfolioPage, habits: habitsPage, shares: sharesPage, scan: scanPage, emerging: emergingPage, share: sharePage, record: recordPage };
 
 function act(fn) {
   return async (event) => {
@@ -634,7 +701,7 @@ async function draw() {
   const [name, arg] = location.hash.slice(1).split("/");
   const page = pages[name] ? name : "today";
   for (const link of header.querySelectorAll("nav a")) {
-    const on = link.hash === `#${{ share: "shares", scan: "shares", habits: "portfolio" }[page] ?? page}`;
+    const on = link.hash === `#${{ share: "shares", scan: "shares", emerging: "shares", habits: "portfolio" }[page] ?? page}`;
     if (on) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   }
   const content = status.ready

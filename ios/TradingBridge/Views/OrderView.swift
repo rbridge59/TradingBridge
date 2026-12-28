@@ -7,15 +7,16 @@ struct Ticket: Identifiable {
     let name: String
     let suggested: Double
     var maxPrice: Double?
+    var slippage: Double?
     var id: String { side + symbol }
 
     static func buy(_ idea: Idea) -> Ticket {
         Ticket(side: "buy", symbol: idea.symbol, name: idea.name,
-               suggested: idea.suggestedAmount.rounded(.down), maxPrice: idea.maxPrice)
+               suggested: idea.suggestedAmount.rounded(.down), maxPrice: idea.maxPrice, slippage: idea.slippage)
     }
 
     static func buy(_ share: ShareDetail) -> Ticket {
-        Ticket(side: "buy", symbol: share.symbol, name: share.name, suggested: 1000)
+        Ticket(side: "buy", symbol: share.symbol, name: share.name, suggested: 1000, slippage: share.slippage)
     }
 
     static func sell(_ holding: Holding) -> Ticket {
@@ -82,7 +83,7 @@ struct OrderView: View {
         }
         if buying {
             text += " Costs are taken off as they would be for real: \(Format.percent(status.costs.buyTax)) tax, "
-                + "about \(Format.percent(status.costs.slippage)) for the spread and a "
+                + "about \(Format.percent(ticket.slippage ?? status.costs.slippage, digits: 2)) for the spread and a "
                 + "\(Format.money(status.costs.commission, symbol: symbol)) dealing fee."
         }
         return text

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .providers import FIELDS, History
+from .providers import FIELDS, History, YearSales
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS bars (
@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS bars (
 CREATE TABLE IF NOT EXISTS splits (
   symbol TEXT NOT NULL, date TEXT NOT NULL, ratio REAL NOT NULL,
   PRIMARY KEY (symbol, date)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sales (
+  symbol TEXT NOT NULL, year_end TEXT NOT NULL, amount REAL NOT NULL, currency TEXT NOT NULL,
+  PRIMARY KEY (symbol, year_end)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sessions (
@@ -50,7 +54,7 @@ CREATE TABLE IF NOT EXISTS suggestions (
   status TEXT NOT NULL DEFAULT 'waiting'
     CHECK (status IN ('waiting', 'open', 'closing', 'closed', 'missed')),
   entry_date TEXT, exit_signal_date TEXT, exit_date TEXT, exit_reason TEXT,
-  source TEXT NOT NULL DEFAULT 'prices',  -- or 'claude'
+  source TEXT NOT NULL DEFAULT 'prices',  -- or 'claude' or 'emerging'
   study_id INTEGER REFERENCES studies(id)
 );
 
@@ -132,6 +136,22 @@ def load_bars(conn: sqlite3.Connection) -> dict[str, tuple[list[str], np.ndarray
         symbol: ([r[0] for r in items], np.array([r[1:] for r in items], dtype=float))
         for symbol, items in rows.items()
     }
+
+
+def save_sales(conn: sqlite3.Connection, symbol: str, years: list[YearSales]) -> None:
+    """Add new years and corrections. Years the source no longer lists are kept."""
+    conn.executemany(
+        "INSERT OR REPLACE INTO sales VALUES (?, ?, ?, ?)",
+        [(symbol, y.year_end, y.amount, y.currency) for y in years],
+    )
+
+
+def load_sales(conn: sqlite3.Connection) -> dict[str, list[YearSales]]:
+    out: dict[str, list[YearSales]] = {}
+    for row in conn.execute("SELECT * FROM sales ORDER BY symbol, year_end"):
+        years = out.setdefault(row["symbol"], [])
+        years.append(YearSales(row["year_end"], row["amount"], row["currency"]))
+    return out
 
 
 def load_splits(conn: sqlite3.Connection) -> dict[str, list[tuple[str, float]]]:

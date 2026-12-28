@@ -1,6 +1,6 @@
 # TradingBridge
 
-A share platform you host yourself. Every trading day it ranks the FTSE 100, suggests which shares to buy, and says when to sell them. You try the suggestions with practice money, and the app keeps an honest record of whether they work.
+A share platform you host yourself. Every trading day it ranks the FTSE 100 and a list of smaller, fast-growing companies, suggests which shares to buy, and says when to sell them. You try the suggestions with practice money, and the app keeps an honest record of whether they work.
 
 It does not place real trades, and nothing it says is financial advice. No model can reliably pick winning shares. Look at the **Track record** page before you consider acting on a suggestion with real money.
 
@@ -61,6 +61,20 @@ It doesn't run with `TB_PROVIDER=demo`, whose prices are made up. The review rul
 
 The rules are in [`strategy.py`](tradingbridge/strategy.py), with the settings at the top.
 
+## Emerging shares
+
+The app also suggests smaller, fast-growing companies. They come from a second list, 145 companies in the FTSE 250, and have their own section on the Today page. **Shares → See emerging shares** lists every company that is growing fast enough.
+
+1. **Growing.** Yearly sales must have grown by 10% a year or more, on average over up to three years, and grown in the latest one. New sales figures are looked up once a week.
+2. **Ranked.** The growing companies (34 in December 2026) are placed in order by the same price forecast as above, learned from the smaller companies' own prices.
+3. **Bought and sold** by the same rules as above, with ten more places. A company that stops growing fast is sold as well.
+
+- **Costs are higher.** The spread is taken as 0.25% on each trade instead of 0.1%. That is an estimate, and it can be wider for the smallest companies.
+- **Growth isn't always good news.** Sales also jump when a company buys another one, and they say nothing about profit.
+- **Left out:** investment trusts and property companies, whose yearly figures follow the value of what they own, and a few companies without usable prices. The list of who and why is in [`markets/uk.json`](tradingbridge/markets/uk.json).
+
+The rules are in [`emerging.py`](tradingbridge/emerging.py). For how they did on past prices, see [the results](#emerging-shares-so-far).
+
 ## Jumps and breakouts
 
 **Shares → See the latest jumps and breakouts** lists unusual moves on the latest day. The idea comes from [Humbled Trader's TradingView and Claude scanner](https://www.humbledtrader.com/blog/tradingview-claude-ai-scanner/), changed to suit daily prices: that one watches US shares minute by minute, and this one runs once after the London close.
@@ -114,29 +128,48 @@ Tested on real prices from March 2020 to December 2026, after costs:
 
 | | Growth a year | Worst fall |
 |---|---|---|
-| Following every suggestion | 6.2% | -31% |
+| Following every suggestion | 7.1% | -28% |
 | FTSE 100 tracker fund | 9.9% | -14% |
 | A little of every share | 15.1% | -21% |
 
-So the method does not beat the market yet: 49% of its top picks beat the average share, about the same as a coin toss. Without costs it would have grown 14.0% a year, still behind owning every share.
+So the method does not beat the market yet: 49% of its top picks beat the average share, about the same as a coin toss. Small details matter: an earlier version showed 6.2% a year, and the only change was how two shares with exactly the same measure are put in order.
 
 It fell less than the market in bad months but missed much of the rise in good ones. The average month, grouped by what the tracker did (within 1% either way counts as flat):
 
 | Market | Months | Every suggestion | Tracker | Every share |
 |---|---|---|---|---|
-| Rising | 42 | +1.9% | +3.1% | +3.8% |
-| Flat | 16 | -0.4% | +0.2% | +0.5% |
+| Rising | 42 | +2.0% | +3.1% | +3.8% |
+| Flat | 16 | -0.3% | +0.2% | +0.5% |
 | Falling | 22 | -1.3% | -3.1% | -3.0% |
 
 Two simpler methods were tried on the same prices. Ranking by 12-month return alone gave 13.3% a year, nearly all of it in the second half of the period. Ranking by return, closeness to the high and calmness gave 3.1%. Neither beat owning every share. Buying [breakouts](#jumps-and-breakouts), with and without a rising market, was tried later and didn't beat the average share either. Keep a tally of every method tried here: the more that are tried on the same prices, the more likely one looks good by luck.
 
+### Emerging shares so far
+
+Tested on real prices from April 2024 to December 2026, after costs:
+
+| | Growth a year | Worst fall |
+|---|---|---|
+| Following every suggestion | 19.0% | -20% |
+| FTSE 250 tracker fund | 11.4% | -16% |
+| A little of every smaller company | 12.6% | -19% |
+
+That looks good, but it is weak evidence:
+
+- **Two companies made all of the gain.** Without Pan African Resources and Ceres Power, the same rules lost 0.7% a year.
+- Only 37% of the 87 finished trades beat the tracker, and 52% of the top picks beat the average smaller company. A coin toss would get 50%.
+- The test covers under three years, because the price source has only four years of sales figures. Results are counted from 120 days after a company's year end, so the test never uses them before they were published, but the figures may have been corrected since.
+- It uses today's FTSE 250 members, so companies that shrank, failed or were taken over are missing, and ones that did well enough to join are included.
+
+The same price rules without the sales check were also tried on nearly the same list, from March 2020. They grew 11.2% a year, against 10.8% for the tracker and 13.1% for a little of every one, with a fall of 47% on the way. A looser version that bought from the top 25% of growing companies gave about the same result as the one used. Add these to the tally above.
+
 ## Prices
 
-Daily prices come from Yahoo Finance's public chart service. It is free and needs no key, but it is unofficial, for personal use, and can change or limit requests without notice. If it stops working, the app keeps its last prices, says so, and tries again every 30 minutes. To use another source, add a class with a `fetch` method to [`providers.py`](tradingbridge/providers.py).
+Daily prices come from Yahoo Finance's public chart service. It is free and needs no key, but it is unofficial, for personal use, and can change or limit requests without notice. The yearly sales figures come from the same place. If it stops working, the app keeps its last prices, says so, and tries again every 30 minutes. To use another source, add a class with a `fetch` method to [`providers.py`](tradingbridge/providers.py).
 
 ## Another market
 
-The market is one file, [`markets/uk.json`](tradingbridge/markets/uk.json): the list of shares, currency, opening hours, costs and tracker fund to compare with. Copy it, change it, and set `TB_MARKET` to the new file's name. The FTSE 100 list is correct as of 21 December 2026 and leaves out three members that London prices in dollars or euros: Compass Group, IHG and Metlen. It needs updating when the index changes each quarter.
+The market is one file, [`markets/uk.json`](tradingbridge/markets/uk.json): the list of shares, currency, opening hours, costs and tracker fund to compare with. Copy it, change it, and set `TB_MARKET` to the new file's name. The `emerging` part, with the smaller companies, can be left out. The FTSE 100 list is correct as of 21 December 2026 and leaves out three members that London prices in dollars or euros: Compass Group, IHG and Metlen. The FTSE 250 list is from the same date. Both need updating when the indexes change each quarter.
 
 ## Settings
 

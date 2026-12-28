@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from .alerts import AlertError
 from .config import load_settings
 from .practice import OrderError
-from .service import NotReady, Service
+from .service import NotAvailable, NotReady, Service
 
 WEB_DIR = Path(__file__).parent / "web"
 SESSION_LENGTH = timedelta(days=90)
@@ -142,6 +142,10 @@ def create_app(service: Service) -> FastAPI:
             raise HTTPException(404, "There are no prices for that share.")
         return found
 
+    @private.get("/emerging")
+    def emerging() -> dict:
+        return service.emerging()
+
     @private.get("/scan")
     def scan() -> dict:
         return service.scan()
@@ -185,6 +189,10 @@ def create_app(service: Service) -> FastAPI:
     @app.exception_handler(NotReady)
     def not_ready(_: Request, __: NotReady) -> JSONResponse:
         return JSONResponse({"detail": "Prices are still loading."}, 503)
+
+    @app.exception_handler(NotAvailable)
+    def not_available(_: Request, __: NotAvailable) -> JSONResponse:
+        return JSONResponse({"detail": "This market has no list of smaller companies."}, 404)
 
     @app.exception_handler(OrderError)
     def bad_order(_: Request, exc: OrderError) -> JSONResponse:
