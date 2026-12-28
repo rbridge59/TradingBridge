@@ -936,7 +936,9 @@ class Service:
             ).fetchone()
             if order is None:
                 return False
-            if order["not_before"] < today:
+            # The day saved with the order may since have turned out to be a holiday.
+            due = self.market.first_trading_day(date.fromisoformat(order["not_before"]))
+            if due.isoformat() < today:
                 raise OrderError("The market has opened, so this order can't be cancelled now.")
             conn.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (order_id,))
         return True

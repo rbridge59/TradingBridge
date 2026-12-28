@@ -196,7 +196,7 @@ class DemoProvider:
         days = [
             self.START + timedelta(days=i)
             for i in range((until - self.START).days + 1)
-            if (self.START + timedelta(days=i)).weekday() < 5
+            if self.market.is_trading_day(self.START + timedelta(days=i))
         ]
         n = len(days)
         # Drawing one row per day keeps past prices unchanged as new days are added.
