@@ -27,6 +27,7 @@ log = logging.getLogger("tradingbridge")
 REVIEW_EVERY = timedelta(days=7)
 SHORTLIST = 20  # shares studied each time, which is what the cost depends on
 MIN_CONVICTION = 3
+AVOID_LASTS = timedelta(days=28)  # an older "avoid" may rest on news that has passed
 RETRY_AFTER = timedelta(hours=6)
 CHECK_EVERY = 60  # seconds
 SETTING = "claude_review"
@@ -232,6 +233,19 @@ class Reviews:
             if started
             else None,
             "cost_this_month": None if spent is None else round(spent, 2),
+        }
+
+    def avoided(self, conn: sqlite3.Connection) -> dict[str, dict]:
+        """Shares whose latest study said to avoid them, and why, unless that was long ago."""
+        since = (self.service.clock() - AVOID_LASTS).date().isoformat()
+        rows = conn.execute(
+            "SELECT symbol, studied_at, summary FROM studies WHERE view = 'avoid'"
+            " AND studied_at >= ? AND id IN"
+            " (SELECT MAX(id) FROM studies WHERE view IS NOT NULL GROUP BY symbol)",
+            (since,),
+        )
+        return {
+            r["symbol"]: {"studied_on": r["studied_at"][:10], "summary": r["summary"]} for r in rows
         }
 
     def latest(self, conn: sqlite3.Connection, symbol: str) -> dict | None:

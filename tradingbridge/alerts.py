@@ -139,7 +139,8 @@ class Alerts:
         ):
             for b in ideas:
                 key = f"buy:{heading}:{b['symbol']}:{b['suggested_on']}"
-                out[key] = (heading, f"{b['name']}, up to {symbol}{b['max_price']:,.2f}")
+                doubt = ". Claude says to avoid it" if b["avoid"] else ""
+                out[key] = (heading, f"{b['name']}, up to {symbol}{b['max_price']:,.2f}{doubt}")
         # Breakouts are left out: most days have some, and past ones were not worth buying.
         for row in scan["gaps"]:
             if row["held"]:

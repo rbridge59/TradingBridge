@@ -93,6 +93,7 @@ struct TodayView: View {
             } label: {
                 Text(pick.name)
                 Text("Sell at or below \(Format.money(pick.stopPrice, symbol: symbol))")
+                if pick.avoid != nil { AvoidLabel(text: "Claude says avoid") }
             }
         }
     }
@@ -106,6 +107,7 @@ struct TodayView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
+            if let avoid = idea.avoid { AvoidLabel(text: avoid.text) }
             if let study = idea.study { Text(study.summary) }
             Text("Buy at the next open, up to \(Format.money(idea.maxPrice, symbol: symbol)).")
             Text("Sell if it closes at or below \(Format.money(idea.stopPrice, symbol: symbol)), "
@@ -158,6 +160,14 @@ extension ClaudeIdeas {
     }
 }
 
+struct AvoidLabel: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(Color.caution)
+    }
+}
+
 struct HoldingRow: View {
     @Environment(Session.self) private var session
     let holding: Holding
@@ -183,6 +193,7 @@ struct HoldingRow: View {
             } else {
                 Text("Sell if it closes at or below \(Format.money(holding.stopPrice, symbol: symbol)).")
                     .font(.subheadline).foregroundStyle(.secondary)
+                if let avoid = holding.avoid { AvoidLabel(text: avoid.text).font(.subheadline) }
             }
             if holding.sharesFree > 0 {
                 if holding.advice == "sell" {

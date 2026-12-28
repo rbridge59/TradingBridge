@@ -119,6 +119,16 @@ struct Study: Decodable {
     let sources: [Source]
 }
 
+/// Claude's advice against a share that another method suggests, or that the person holds.
+struct Avoid: Decodable {
+    let studiedOn: String
+    let summary: String
+
+    var text: String {
+        "Claude says to avoid this share. \(summary) Studied \(Format.date(studiedOn))."
+    }
+}
+
 struct Idea: Decodable, Identifiable {
     let symbol: String
     let name: String
@@ -130,6 +140,8 @@ struct Idea: Decodable, Identifiable {
     let suggestedAmount: Double
     let reasons: [String]
     let study: Study?
+    /// Missing on older servers, here and below.
+    let avoid: Avoid?
     /// Missing on older servers, like the one on a share's page.
     let slippage: Double?
     let held: Bool
@@ -149,6 +161,7 @@ struct Holding: Decodable, Identifiable {
     let rank: Double?
     let advice: String
     let adviceReason: String
+    let avoid: Avoid?
     var id: String { symbol }
 }
 
@@ -162,6 +175,7 @@ struct Pick: Decodable, Identifiable {
     let `return`: Double?
     let benchmarkReturn: Double?
     let stopPrice: Double?
+    let avoid: Avoid?
     var id: String { symbol + suggestedOn }
 }
 
@@ -224,6 +238,7 @@ struct ShareDetail: Decodable {
     let rank: Double?
     let reasons: [String]
     let study: Study?
+    let avoid: Avoid?
     let slippage: Double?
     let chart: [Point]
     /// Missing on servers from before this was added.

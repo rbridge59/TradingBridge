@@ -16,7 +16,7 @@ from tradingbridge.service import Service  # noqa: E402
 
 
 class StandIn:
-    """Rates every third company a buy, in made-up words."""
+    """Rates companies buy, hold and avoid in turn, in made-up words."""
 
     count = 0
 
@@ -24,7 +24,7 @@ class StandIn:
         self.count += 1
         url = "https://example.com/results"
         verdict = Verdict(
-            view="buy" if self.count % 3 == 1 else "hold",
+            view=("avoid", "buy", "hold")[self.count % 3],
             conviction=4,
             summary="Made-up example: profit grew faster than sales and the yearly target went up.",
             results_used="Made-up half-year results",

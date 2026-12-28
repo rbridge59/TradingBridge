@@ -65,6 +65,8 @@ const place = (rank) => {
 const facts = (pairs, cls = "facts") =>
   h("dl", { class: cls }, pairs.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
 const shareLink = (s) => h("a", { href: `#share/${encodeURIComponent(s.symbol)}` }, s.name);
+const avoidText = (a) => `Claude says to avoid this share. ${a.summary} Studied ${date(a.studied_on)}.`;
+const avoidTag = (s) => s.avoid && h("div", {}, h("span", { class: "tag watch" }, "Claude says avoid"));
 
 function table(columns, rows) {
   return h("div", { class: "panel scroll" }, h("table", {},
@@ -122,8 +124,9 @@ function limitCheck(symbol, { limits, fall, value, committed }) {
 }
 
 async function buy(share, { amount = 1000, maxPrice = null } = {}) {
-  let check;
-  try { check = limitCheck(share.symbol, await api("/habits")); } catch (exc) { return handle(exc); }
+  let limits;
+  try { limits = limitCheck(share.symbol, await api("/habits")); } catch (exc) { return handle(exc); }
+  const check = (value) => [share.avoid && avoidText(share.avoid), limits(value)].filter(Boolean).join(" ");
   const { buy_tax, commission } = status.costs;
   const slippage = share.slippage ?? status.costs.slippage;
   openForm({
@@ -176,6 +179,7 @@ function buyIdea(idea) {
     h("div", {}, h("h3", {}, shareLink(idea)),
       h("div", { class: "muted small" }, `${idea.symbol} · ${idea.sector}`)),
     h("div", { class: "act" }, act),
+    idea.avoid && h("p", { class: "caution full" }, avoidText(idea.avoid)),
     idea.study && h("p", { class: "full" }, idea.study.summary),
     facts([
       ["Last close", money(idea.price)],
@@ -250,7 +254,7 @@ function emergingSection(e) {
 }
 
 const runningTable = (rows) => table([
-  { head: "Share", cell: shareLink },
+  { head: "Share", cell: (r) => [shareLink(r), avoidTag(r)] },
   { head: "Since", cls: "left wide", cell: (r) => date(r.entry_date) },
   { head: "Price", cell: (r) => money(r.price) },
   { head: "Return so far", cell: (r) => change(r.return) },
@@ -269,7 +273,7 @@ function sellIdea(holding) {
 }
 
 const holdingColumns = [
-  { head: "Share", cell: shareLink },
+  { head: "Share", cell: (r) => [shareLink(r), avoidTag(r)] },
   { head: "Shares", cls: "wide", cell: (r) => count(r.shares) },
   { head: "Worth", cell: (r) => [money(r.value), r.price_is_old && h("div", { class: "muted small" }, "Old price")] },
   { head: "Gain or loss", cell: (r) => change(r.gain_pct) },
